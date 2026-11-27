@@ -7,7 +7,7 @@ final class NotePresentation: ObservableObject {
     static let toolbarHeight = toolbarRowHeight + toolbarTopPadding
     static let toolbarRestHeight: CGFloat = 8
     static let headerHeight: CGFloat = 34
-    static let footerHeight: CGFloat = 39
+    static let footerHeight: CGFloat = 43
     static let contentPadding: CGFloat = 14
 
     struct WindowLayout: Equatable {
@@ -233,7 +233,8 @@ struct NoteView: View {
                               focusRequest: footerFocusRequest, submit: submit)
                     .padding(.bottom, 2.5)
             }
-            .padding(.vertical, 7)
+            .padding(.top, 7)
+            .padding(.bottom, 11)
             if let error = note.errorMessage {
                 Text(error)
                     .font(.caption)
