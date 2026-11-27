@@ -8,6 +8,7 @@ final class NotePresentation: ObservableObject {
     static let toolbarRestHeight: CGFloat = 8
     static let headerHeight: CGFloat = 34
     static let footerHeight: CGFloat = 39
+    static let contentPadding: CGFloat = 14
 
     struct WindowLayout: Equatable {
         var top: CGFloat = 0
@@ -103,7 +104,7 @@ struct NoteView: View {
                     TaskGroupView(group: group, note: note, palette: palette, isFocused: presentation.isFocused)
                 }
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, NotePresentation.contentPadding)
             .padding(.top, 4)
             .padding(.bottom, 7)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -116,7 +117,7 @@ struct NoteView: View {
             Rectangle()
                 .fill(palette.accent.opacity(0.22))
                 .frame(height: 0.5)
-                .padding(.horizontal, 14)
+                .padding(.horizontal, NotePresentation.contentPadding)
                 .opacity(presentation.showsTasks ? 1 : 0)
                 .allowsHitTesting(false)
         }
@@ -189,7 +190,7 @@ struct NoteView: View {
                 }
             }
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, NotePresentation.contentPadding)
         .frame(height: NotePresentation.headerHeight)
     }
 
@@ -240,7 +241,7 @@ struct NoteView: View {
                     .padding(.bottom, 8)
             }
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, NotePresentation.contentPadding)
     }
 }
 

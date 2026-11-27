@@ -24,7 +24,7 @@ struct NoteToolbar: View {
             button(isPinned ? "pin-filled" : "pin", label: isPinned ? "Unpin Note" : "Pin Note", action: togglePin)
             button("x", label: "Close", action: close)
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, NotePresentation.contentPadding - 2)
         .environment(\.colorScheme, isDark ? .dark : .light)
     }
 
