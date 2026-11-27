@@ -41,6 +41,8 @@ struct NoteView: View {
     @State private var drafts: [Int64: String] = [:]
     @State private var footerFocusRequest = 0
 
+    private let noteShape = RoundedRectangle(cornerRadius: 11)
+
     private var colorScheme: ColorScheme { appearance.colorScheme ?? systemColorScheme }
 
     private var palette: NotePalette {
@@ -66,13 +68,13 @@ struct NoteView: View {
             }
             .background(palette.paper)
             .mask {
-                RoundedRectangle(cornerRadius: 12)
+                noteShape
                     .padding(.top, hiddenTop)
                     .padding(.bottom, hiddenBottom)
             }
             .overlay {
-                RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(palette.accent.opacity(0.22), lineWidth: 0.5)
+                noteShape
+                    .strokeBorder(palette.accent.opacity(0.22), lineWidth: 1)
                     .padding(.top, hiddenTop)
                     .padding(.bottom, hiddenBottom)
                     .allowsHitTesting(false)

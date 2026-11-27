@@ -63,7 +63,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         panel.isMovableByWindowBackground = true
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
+        panel.hasShadow = false
 
         let hostingView = NSHostingView(rootView: NoteView(
             presentation: presentation,
