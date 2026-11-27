@@ -60,7 +60,7 @@ struct ListTabs: View {
         } label: {
             Circle()
                 .fill(palette.accent)
-                .opacity(targeted || selected ? 1 : hovered ? 0.85 : 0.3)
+                .opacity(targeted || selected ? 1 : hovered ? 0.85 : 0.35)
                 .frame(width: 6, height: 6)
                 .scaleEffect(targeted ? 1.9 : hovered ? 1.35 : 1)
                 .frame(width: 14, height: 28)
