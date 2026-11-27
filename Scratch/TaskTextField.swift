@@ -13,19 +13,16 @@ struct TaskTextField: View {
     var cancel: (() -> Void)?
     let submit: () -> Void
 
-    @State private var isFocused = false
-
     var body: some View {
         Editor(text: $text, palette: palette, label: placeholder, autofocus: autofocus, singleLine: singleLine, fontSize: fontSize,
                isEnabled: isEnabled, focusRequest: focusRequest,
-               onFocusChange: { isFocused = $0 }, cancel: cancel, submit: submit)
+               cancel: cancel, submit: submit)
             .overlay(alignment: .topLeading) {
                 if text.isEmpty {
                     Text(placeholder)
                         .font(.system(size: fontSize, weight: singleLine ? .semibold : .regular))
                         .foregroundStyle(palette.composerTint)
                         .padding(.top, 1)
-                        .padding(.leading, isFocused ? TaskEditor.caretWidth + 2 : 0)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
@@ -42,7 +39,6 @@ private struct Editor: NSViewRepresentable {
     let fontSize: CGFloat
     let isEnabled: Bool
     let focusRequest: Int
-    let onFocusChange: (Bool) -> Void
     let cancel: (() -> Void)?
     let submit: () -> Void
 
@@ -80,7 +76,6 @@ private struct Editor: NSViewRepresentable {
         context.coordinator.text = $text
         editor.submit = submit
         editor.cancel = cancel
-        editor.onFocusChange = onFocusChange
         if !isEnabled, editor.window?.firstResponder === editor {
             editor.window?.makeFirstResponder(nil)
         }
@@ -133,37 +128,16 @@ private struct Editor: NSViewRepresentable {
 }
 
 private final class TaskEditor: NSTextView {
-    static let caretWidth: CGFloat = 2
+    private static let caretWidth: CGFloat = 2
 
     var autofocus = false
     var singleLine = false
-    var onFocusChange: ((Bool) -> Void)?
     var submit: (() -> Void)?
     var cancel: (() -> Void)?
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if autofocus { requestFocus() }
-    }
-
-    override func becomeFirstResponder() -> Bool {
-        guard super.becomeFirstResponder() else { return false }
-        reportFocusChange()
-        return true
-    }
-
-    override func resignFirstResponder() -> Bool {
-        guard super.resignFirstResponder() else { return false }
-        reportFocusChange()
-        return true
-    }
-
-    private func reportFocusChange() {
-        // Report after AppKit completes the responder change.
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            onFocusChange?(window?.firstResponder === self)
-        }
     }
 
     override func drawInsertionPoint(in rect: NSRect, color: NSColor, turnedOn flag: Bool) {
