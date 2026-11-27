@@ -56,7 +56,7 @@ private struct AddSubtaskRow: View {
     var body: some View {
         Group {
             if isAdding {
-                HStack(spacing: 10) {
+                HStack(spacing: TaskRow.checkboxGap) {
                     icon
                     TaskTextField(placeholder: "Add subtask", text: $text, palette: palette,
                                   autofocus: true, cancel: close) {
@@ -67,7 +67,7 @@ private struct AddSubtaskRow: View {
                 Button {
                     isAdding = true
                 } label: {
-                    HStack(spacing: 10) {
+                    HStack(spacing: TaskRow.checkboxGap) {
                         icon
                         Text("Add subtask")
                             .font(.system(size: 14))
@@ -88,7 +88,7 @@ private struct AddSubtaskRow: View {
         Image("add-subtask")
             .resizable()
             .renderingMode(.template)
-            .frame(width: 14, height: 14)
+            .frame(width: TaskRow.checkboxSize, height: TaskRow.checkboxSize)
             .accessibilityHidden(true)
     }
 

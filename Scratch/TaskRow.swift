@@ -3,6 +3,8 @@ import SwiftUI
 
 struct TaskRow: View {
     static let subtaskIndent: CGFloat = 24
+    static let checkboxSize: CGFloat = 13
+    static let checkboxGap: CGFloat = 8
 
     let task: NoteTask
     @ObservedObject var note: NoteTasks
@@ -34,7 +36,6 @@ struct TaskRow: View {
         let rendered = markdown
         HStack(alignment: .top, spacing: 0) {
             checkbox(label: String(rendered.characters))
-                .padding(.trailing, 10)
             if isFocused, note.editingTaskID == task.id {
                 TaskTextField(placeholder: "Task text", text: $note.editedText, palette: palette,
                               autofocus: true, cancel: { note.cancelEditing() }) {
@@ -92,19 +93,19 @@ struct TaskRow: View {
             note.toggle(task)
         } label: {
             RoundedRectangle(cornerRadius: 3)
-                .strokeBorder(palette.accent, lineWidth: 1.5)
+                .strokeBorder(palette.accent, lineWidth: 1)
                 .overlay {
                     if task.isCompleted {
                         Path { path in
-                            path.move(to: CGPoint(x: 3.5, y: 7))
-                            path.addLine(to: CGPoint(x: 6, y: 9.5))
-                            path.addLine(to: CGPoint(x: 10.5, y: 4.5))
+                            path.move(to: CGPoint(x: 3, y: 6.5))
+                            path.addLine(to: CGPoint(x: 5.5, y: 9))
+                            path.addLine(to: CGPoint(x: 10, y: 4))
                         }
-                        .stroke(palette.accent, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+                        .stroke(palette.accent, style: StrokeStyle(lineWidth: 1.1, lineCap: .round, lineJoin: .round))
                     }
                 }
-                .frame(width: 14, height: 14)
-                .frame(height: 19)
+                .frame(width: Self.checkboxSize, height: Self.checkboxSize)
+                .frame(width: Self.checkboxSize + Self.checkboxGap, height: 20, alignment: .leading)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
