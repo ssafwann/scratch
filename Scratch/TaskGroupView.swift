@@ -108,7 +108,7 @@ struct TaskActionIcon: View {
     let palette: NotePalette
 
     var body: some View {
-        let size: CGFloat = symbol == .add ? TaskRow.checkboxSize : 13
+        let size: CGFloat = symbol == .add ? TaskRow.checkboxSize : 14
         Image(symbol.rawValue)
             .resizable()
             .renderingMode(.template)
