@@ -237,7 +237,7 @@ struct NoteView: View {
                     footerFocusRequest += 1
                 } label: {
                     TaskActionIcon(symbol: .add, palette: palette)
-                        .frame(width: TaskRow.checkboxColumnWidth, height: actionHeight, alignment: .leading)
+                        .frame(width: TaskRow.checkboxSize + TaskActionIcon.textGap, height: actionHeight, alignment: .leading)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
