@@ -17,6 +17,8 @@ struct TaskTextField: View {
         Editor(text: $text, palette: palette, label: placeholder, autofocus: autofocus, singleLine: singleLine, fontSize: fontSize,
                isEnabled: isEnabled, focusRequest: focusRequest,
                cancel: cancel, submit: submit)
+            // Give AppKit room to draw the caret at the edges without shifting the text.
+            .padding(.horizontal, -Editor.caretInset)
             .overlay(alignment: .topLeading) {
                 if text.isEmpty {
                     Text(placeholder)
@@ -31,6 +33,8 @@ struct TaskTextField: View {
 }
 
 private struct Editor: NSViewRepresentable {
+    static let caretInset: CGFloat = 2
+
     @Binding var text: String
     let palette: NotePalette
     let label: String
@@ -56,7 +60,7 @@ private struct Editor: NSViewRepresentable {
         editor.font = font
         editor.singleLine = singleLine
         editor.drawsBackground = false
-        editor.textContainerInset = .zero
+        editor.textContainerInset = NSSize(width: Self.caretInset, height: 0)
         editor.textContainer?.lineFragmentPadding = 0
         editor.textContainer?.widthTracksTextView = true
         editor.isVerticallyResizable = true
@@ -93,12 +97,12 @@ private struct Editor: NSViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
-        guard let width = proposal.width, width > 0 else { return nil }
+        guard let width = proposal.width, width > Self.caretInset * 2 else { return nil }
         if singleLine { return CGSize(width: width, height: 17) }
         // A trailing newline adds an empty line. Include it in the measurement.
         let measuredText = text.hasSuffix("\n") ? text + " " : text
         let bounds = (measuredText as NSString).boundingRect(
-            with: CGSize(width: width, height: .greatestFiniteMagnitude),
+            with: CGSize(width: width - Self.caretInset * 2, height: .greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading],
             attributes: [.font: font]
         )
