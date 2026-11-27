@@ -5,6 +5,7 @@ struct TaskRow: View {
     static let subtaskIndent: CGFloat = 24
     static let checkboxSize: CGFloat = 15
     private static let checkboxTextGap: CGFloat = 8
+    private static let firstLineOpticalOffset: CGFloat = 1
 
     let task: NoteTask
     @ObservedObject var note: NoteTasks
@@ -43,6 +44,7 @@ struct TaskRow: View {
                               autofocus: true, cancel: { note.cancelEditing() }) {
                     note.finishEditing()
                 }
+                .offset(y: Self.firstLineOpticalOffset)
             } else {
                 Text(rendered)
                     .font(.system(size: 13))
@@ -50,6 +52,7 @@ struct TaskRow: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 1)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .offset(y: Self.firstLineOpticalOffset)
                     .onTapGesture { note.beginEditing(task) }
                     .simultaneousGesture(
                         DragGesture(minimumDistance: 6, coordinateSpace: .named(TaskDrag.coordinateSpace))
