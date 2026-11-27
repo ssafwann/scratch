@@ -7,7 +7,7 @@ final class NotePresentation: ObservableObject {
     static let toolbarHeight = toolbarRowHeight + toolbarTopPadding
     static let toolbarRestHeight: CGFloat = 8
     static let headerHeight: CGFloat = 34
-    static let footerHeight: CGFloat = 37
+    static let footerHeight: CGFloat = 39
 
     struct WindowLayout: Equatable {
         var top: CGFloat = 0
@@ -221,21 +221,18 @@ struct NoteView: View {
                     if hasDraft { submit() }
                     footerFocusRequest += 1
                 } label: {
-                    Image("add-subtask")
-                        .resizable()
-                        .renderingMode(.template)
-                        .frame(width: 14, height: 14)
-                        .foregroundStyle(palette.accent.opacity(hasDraft ? 0.9 : 0.66))
-                        .frame(width: TaskRow.checkboxSize + TaskRow.checkboxGap, height: 24, alignment: .leading)
+                    TaskCreationIcon()
+                        .foregroundStyle(hasDraft ? palette.accent : palette.composerTint)
+                        .frame(width: TaskCreationIcon.size + TaskCreationIcon.textGap, height: 24, alignment: .leading)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Add task")
-                TaskTextField(placeholder: "Add task…", text: draft, palette: palette, fontSize: 12, isEnabled: controlsInteractive,
+                TaskTextField(placeholder: "Add task…", text: draft, palette: palette, isEnabled: controlsInteractive,
                               focusRequest: footerFocusRequest, submit: submit)
                     .padding(.bottom, 2.5)
             }
-            .padding(.vertical, 6)
+            .padding(.vertical, 7)
             if let error = note.errorMessage {
                 Text(error)
                     .font(.caption)

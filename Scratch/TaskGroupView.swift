@@ -56,10 +56,10 @@ private struct AddSubtaskRow: View {
     var body: some View {
         Group {
             if isAdding {
-                HStack(spacing: TaskRow.checkboxGap) {
-                    icon
+                HStack(spacing: TaskCreationIcon.textGap) {
+                    TaskCreationIcon()
                     TaskTextField(placeholder: "Add subtask", text: $text, palette: palette,
-                                  autofocus: true, fontSize: 12, cancel: close) {
+                                  autofocus: true, cancel: close) {
                         if add(text) { close() }
                     }
                 }
@@ -67,10 +67,10 @@ private struct AddSubtaskRow: View {
                 Button {
                     isAdding = true
                 } label: {
-                    HStack(spacing: TaskRow.checkboxGap) {
-                        icon
+                    HStack(spacing: TaskCreationIcon.textGap) {
+                        TaskCreationIcon()
                         Text("Add subtask")
-                            .font(.system(size: 12))
+                            .font(.system(size: 13))
                     }
                     .frame(minHeight: 20)
                     .contentShape(Rectangle())
@@ -85,16 +85,21 @@ private struct AddSubtaskRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var icon: some View {
-        Image("add-subtask")
-            .resizable()
-            .renderingMode(.template)
-            .frame(width: TaskRow.checkboxSize, height: TaskRow.checkboxSize)
-            .accessibilityHidden(true)
-    }
-
     private func close() {
         text = ""
         isAdding = false
+    }
+}
+
+struct TaskCreationIcon: View {
+    static let size: CGFloat = 15
+    static let textGap: CGFloat = 8
+
+    var body: some View {
+        Image("add-subtask")
+            .resizable()
+            .renderingMode(.template)
+            .frame(width: Self.size, height: Self.size)
+            .accessibilityHidden(true)
     }
 }
