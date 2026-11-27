@@ -113,7 +113,7 @@ struct NoteView: View {
                 }
             }
             .padding(.horizontal, NotePresentation.contentPadding)
-            .padding(.top, 4)
+            .padding(.top, 7)
             .padding(.bottom, 7)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
