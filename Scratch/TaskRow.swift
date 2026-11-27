@@ -71,15 +71,11 @@ struct TaskRow: View {
             Button {
                 note.delete(task)
             } label: {
-                Image("delete-task")
-                    .resizable()
-                    .renderingMode(.template)
-                    .frame(width: 14, height: 14)
+                TaskActionIcon(symbol: .delete, palette: palette)
                     .frame(width: 22, height: 20)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .foregroundStyle(palette.accent.opacity(0.7))
             .accessibilityLabel("Delete task")
             .opacity(isFocused && isHovered && drag.taskID == nil ? 1 : 0)
             .allowsHitTesting(isFocused && isHovered && drag.taskID == nil)

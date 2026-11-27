@@ -223,8 +223,8 @@ struct NoteView: View {
                     if hasDraft { submit() }
                     footerFocusRequest += 1
                 } label: {
-                    TaskCreationIcon(palette: palette)
-                        .frame(width: TaskCreationIcon.size + TaskCreationIcon.textGap, height: 24, alignment: .leading)
+                    TaskActionIcon(symbol: .add, palette: palette)
+                        .frame(width: TaskActionIcon.size + TaskActionIcon.textGap, height: 24, alignment: .leading)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
