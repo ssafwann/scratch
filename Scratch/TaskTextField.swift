@@ -128,8 +128,6 @@ private struct Editor: NSViewRepresentable {
 }
 
 private final class TaskEditor: NSTextView {
-    private static let caretWidth: CGFloat = 2
-
     var autofocus = false
     var singleLine = false
     var submit: (() -> Void)?
@@ -138,12 +136,6 @@ private final class TaskEditor: NSTextView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if autofocus { requestFocus() }
-    }
-
-    override func drawInsertionPoint(in rect: NSRect, color: NSColor, turnedOn flag: Bool) {
-        var caretRect = rect
-        caretRect.size.width = Self.caretWidth
-        super.drawInsertionPoint(in: caretRect, color: insertionPointColor, turnedOn: flag)
     }
 
     func requestFocus() {
