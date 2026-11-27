@@ -58,7 +58,7 @@ private struct AddSubtaskRow: View {
         Group {
             if isAdding {
                 HStack(spacing: TaskActionIcon.textGap) {
-                    TaskActionIcon(symbol: .add, palette: palette)
+                    addIcon
                     TaskTextField(placeholder: "Add subtask", text: $text, palette: palette,
                                   autofocus: true, cancel: close) {
                         if add(text) { close() }
@@ -69,7 +69,7 @@ private struct AddSubtaskRow: View {
                     isAdding = true
                 } label: {
                     HStack(spacing: TaskActionIcon.textGap) {
-                        TaskActionIcon(symbol: .add, palette: palette)
+                        addIcon
                         Text("Add subtask")
                             .font(.system(size: 13))
                     }
@@ -86,6 +86,11 @@ private struct AddSubtaskRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private var addIcon: some View {
+        TaskActionIcon(symbol: .add, palette: palette)
+            .frame(width: 15)
+    }
+
     private func close() {
         text = ""
         isAdding = false
@@ -98,18 +103,18 @@ struct TaskActionIcon: View {
         case delete = "delete-task"
     }
 
-    static let size: CGFloat = 15
     static let textGap: CGFloat = 8
 
     let symbol: Symbol
     let palette: NotePalette
 
     var body: some View {
+        let size: CGFloat = symbol == .add ? TaskRow.checkboxSize : 15
         Image(symbol.rawValue)
             .resizable()
             .renderingMode(.template)
             .foregroundStyle(palette.accent.opacity(0.45))
-            .frame(width: Self.size, height: Self.size)
+            .frame(width: size, height: size)
             .accessibilityHidden(true)
     }
 }
