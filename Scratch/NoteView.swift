@@ -46,6 +46,7 @@ struct NoteView: View {
 
     private let noteShape = RoundedRectangle(cornerRadius: 11)
     private let borderWidth: CGFloat = 1
+    private let separatorHeight: CGFloat = 0.5
     // Keep the drawn corners inside AppKit's larger corner clip.
     private let panelInset: CGFloat = 2
 
@@ -115,15 +116,19 @@ struct NoteView: View {
             drag.viewport = $0
         }
         .overlay(alignment: .top) {
-            Rectangle()
-                .fill(palette.accent.opacity(0.22))
-                .frame(height: 0.5)
+            separator
                 .padding(.horizontal, NotePresentation.contentPadding)
                 .opacity(presentation.showsTasks ? 1 : 0)
                 .allowsHitTesting(false)
         }
         .allowsHitTesting(!presentation.isCollapsed)
         .accessibilityHidden(presentation.isCollapsed)
+    }
+
+    private var separator: some View {
+        Rectangle()
+            .fill(palette.accent.opacity(0.22))
+            .frame(height: separatorHeight)
     }
 
     private func toolbarSlot(height: CGFloat) -> some View {
@@ -208,7 +213,6 @@ struct NoteView: View {
     }
 
     private var footer: some View {
-        let separatorHeight: CGFloat = 1
         let actionHeight: CGFloat = 24
         let bottomInset = panelInset + borderWidth
         let verticalPadding = (NotePresentation.footerHeight - separatorHeight - actionHeight - bottomInset) / 2
@@ -222,9 +226,7 @@ struct NoteView: View {
             drafts.removeValue(forKey: listID)
         }
         return VStack(alignment: .leading, spacing: 0) {
-            Rectangle()
-                .fill(palette.accent.opacity(0.22))
-                .frame(height: separatorHeight)
+            separator
             HStack(spacing: 0) {
                 Button {
                     if hasDraft { submit() }
