@@ -39,7 +39,7 @@ struct TaskGroupView: View {
 
     private func row(_ task: NoteTask) -> some View {
         TaskRow(task: task, note: note, palette: palette, isFocused: isFocused)
-            .padding(.vertical, 5)
+            .padding(.vertical, 3.5)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TaskDrag.coordinateSpace)) } action: {
                 drag.rowFrames[task.id] = $0
             }

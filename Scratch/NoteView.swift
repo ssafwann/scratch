@@ -96,7 +96,8 @@ struct NoteView: View {
                 }
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 7)
+            .padding(.top, 4)
+            .padding(.bottom, 7)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .id(note.list.id)
