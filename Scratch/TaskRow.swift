@@ -4,7 +4,7 @@ import SwiftUI
 struct TaskRow: View {
     static let subtaskIndent: CGFloat = 24
     static let checkboxSize: CGFloat = 15
-    static let checkboxColumnWidth: CGFloat = 21
+    private static let checkboxTextGap: CGFloat = 8
 
     let task: NoteTask
     @ObservedObject var note: NoteTasks
@@ -115,7 +115,7 @@ struct TaskRow: View {
                     }
                 }
                 .frame(width: Self.checkboxSize, height: Self.checkboxSize)
-                .frame(width: Self.checkboxColumnWidth, height: 20, alignment: .leading)
+                .frame(width: Self.checkboxSize + Self.checkboxTextGap, height: 20, alignment: .leading)
                 .contentShape(Rectangle())
                 .onHover { isCheckboxHovered = $0 }
         }
