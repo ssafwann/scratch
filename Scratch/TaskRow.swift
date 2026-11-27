@@ -10,8 +10,10 @@ struct TaskRow: View {
     @ObservedObject var note: NoteTasks
     let palette: NotePalette
     let isFocused: Bool
+    let hasCompletedSubtasks: Bool
 
     @State private var isHovered = false
+    @State private var isCheckboxHovered = false
     @Environment(TaskDrag.self) private var drag
 
     private var markdown: AttributedString {
@@ -90,28 +92,38 @@ struct TaskRow: View {
     }
 
     private func checkbox(label: String) -> some View {
-        Button {
+        let isFilled = task.isCompleted || hasCompletedSubtasks
+        let isHighlighted = isFocused && isCheckboxHovered
+        let shape = RoundedRectangle(cornerRadius: 3)
+        return Button {
             note.toggle(task)
         } label: {
-            RoundedRectangle(cornerRadius: 3)
-                .strokeBorder(palette.accent, lineWidth: 1)
+            shape
+                .fill(palette.accent.opacity(isFilled ? (isHighlighted ? 0.86 : 1) : (isHighlighted ? 0.12 : 0)))
                 .overlay {
-                    if task.isCompleted {
+                    if isFilled {
                         Path { path in
                             path.move(to: CGPoint(x: 3, y: 6.5))
-                            path.addLine(to: CGPoint(x: 5.5, y: 9))
-                            path.addLine(to: CGPoint(x: 10, y: 4))
+                            if task.isCompleted {
+                                path.addLine(to: CGPoint(x: 5.5, y: 9))
+                                path.addLine(to: CGPoint(x: 10, y: 4))
+                            } else {
+                                path.addLine(to: CGPoint(x: 10, y: 6.5))
+                            }
                         }
-                        .stroke(palette.accent, style: StrokeStyle(lineWidth: 1.1, lineCap: .round, lineJoin: .round))
+                        .stroke(palette.paper, style: StrokeStyle(lineWidth: 1.1, lineCap: .round, lineJoin: .round))
+                    } else {
+                        shape.strokeBorder(palette.accent, lineWidth: 1)
                     }
                 }
                 .frame(width: Self.checkboxSize, height: Self.checkboxSize)
                 .frame(width: Self.checkboxSize + Self.checkboxGap, height: 20, alignment: .leading)
                 .contentShape(Rectangle())
+                .onHover { isCheckboxHovered = $0 }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
-        .accessibilityValue(task.isCompleted ? "Completed" : "Uncompleted")
+        .accessibilityValue(task.isCompleted ? "Completed" : hasCompletedSubtasks ? "Partially completed" : "Uncompleted")
         .accessibilityHint(task.isCompleted ? "Mark uncompleted" : "Mark completed")
     }
 }
