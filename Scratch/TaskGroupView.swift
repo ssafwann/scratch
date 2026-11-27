@@ -59,7 +59,7 @@ private struct AddSubtaskRow: View {
                 HStack(spacing: TaskRow.checkboxGap) {
                     icon
                     TaskTextField(placeholder: "Add subtask", text: $text, palette: palette,
-                                  autofocus: true, cancel: close) {
+                                  autofocus: true, fontSize: 12, cancel: close) {
                         if add(text) { close() }
                     }
                 }
@@ -70,17 +70,18 @@ private struct AddSubtaskRow: View {
                     HStack(spacing: TaskRow.checkboxGap) {
                         icon
                         Text("Add subtask")
-                            .font(.system(size: 14))
+                            .font(.system(size: 12))
                     }
+                    .frame(minHeight: 20)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
-        .foregroundStyle(palette.accent.opacity(0.62))
+        .foregroundStyle(palette.composerTint)
         .padding(.leading, TaskRow.subtaskIndent)
         .padding(.trailing, 22)
-        .padding(.vertical, 5)
+        .padding(.vertical, 3.5)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 

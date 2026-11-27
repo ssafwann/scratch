@@ -7,20 +7,21 @@ struct TaskTextField: View {
     let palette: NotePalette
     var autofocus = false
     var singleLine = false
+    var fontSize: CGFloat = 13
     var isEnabled = true
     var focusRequest = 0
     var cancel: (() -> Void)?
     let submit: () -> Void
 
     var body: some View {
-        Editor(text: $text, palette: palette, label: placeholder, autofocus: autofocus, singleLine: singleLine,
+        Editor(text: $text, palette: palette, label: placeholder, autofocus: autofocus, singleLine: singleLine, fontSize: fontSize,
                isEnabled: isEnabled, focusRequest: focusRequest,
                cancel: cancel, submit: submit)
             .overlay(alignment: .topLeading) {
                 if text.isEmpty {
                     Text(placeholder)
-                        .font(singleLine ? .system(size: 13, weight: .semibold) : .system(size: 14))
-                        .foregroundStyle(palette.accent.opacity(0.65))
+                        .font(.system(size: fontSize, weight: singleLine ? .semibold : .regular))
+                        .foregroundStyle(palette.composerTint)
                         .padding(.top, 1)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
@@ -35,12 +36,13 @@ private struct Editor: NSViewRepresentable {
     let label: String
     let autofocus: Bool
     let singleLine: Bool
+    let fontSize: CGFloat
     let isEnabled: Bool
     let focusRequest: Int
     let cancel: (() -> Void)?
     let submit: () -> Void
 
-    private static let font = NSFont.systemFont(ofSize: 14)
+    private var font: NSFont { .systemFont(ofSize: fontSize, weight: singleLine ? .semibold : .regular) }
 
     func makeNSView(context: Context) -> NSScrollView {
         let editor = TaskEditor()
@@ -51,7 +53,7 @@ private struct Editor: NSViewRepresentable {
         editor.isAutomaticTextReplacementEnabled = false
         editor.isAutomaticLinkDetectionEnabled = false
         editor.isContinuousSpellCheckingEnabled = false
-        editor.font = singleLine ? .systemFont(ofSize: 13, weight: .semibold) : Self.font
+        editor.font = font
         editor.singleLine = singleLine
         editor.drawsBackground = false
         editor.textContainerInset = .zero
@@ -98,9 +100,11 @@ private struct Editor: NSViewRepresentable {
         let bounds = (measuredText as NSString).boundingRect(
             with: CGSize(width: width, height: .greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: [.font: Self.font]
+            attributes: [.font: font]
         )
-        return CGSize(width: width, height: min(max(ceil(bounds.height) + 2, 19), 78))
+        let editor = nsView.documentView as? NSTextView
+        let lineHeight = editor?.layoutManager?.defaultLineHeight(for: font) ?? fontSize + 3
+        return CGSize(width: width, height: min(max(ceil(bounds.height) + 2, 19), ceil(lineHeight) * 4 + 2))
     }
 
     func makeCoordinator() -> Coordinator {

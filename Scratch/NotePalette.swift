@@ -5,6 +5,8 @@ struct NotePalette {
     let ink: Color
     let accent: Color
 
+    var composerTint: Color { accent.opacity(0.78) }
+
     private static let colors: [(lightPaper: UInt32, darkPaper: UInt32, lightAccent: UInt32, darkAccent: UInt32)] = [
         (0xEEEDFE, 0x26215C, 0x3C3489, 0xCECBF6),
         (0xE1F5EE, 0x04342C, 0x085041, 0x9FE1CB),

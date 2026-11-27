@@ -223,7 +223,7 @@ struct NoteView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Add task")
-                TaskTextField(placeholder: "Add task…", text: draft, palette: palette, isEnabled: controlsInteractive,
+                TaskTextField(placeholder: "Add task…", text: draft, palette: palette, fontSize: 12, isEnabled: controlsInteractive,
                               focusRequest: footerFocusRequest, submit: submit)
                     .padding(.bottom, 2.5)
             }
