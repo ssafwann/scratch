@@ -141,7 +141,7 @@ private final class TaskEditor: NSTextView {
     func requestFocus() {
         Task { @MainActor [weak self] in
             guard let self, isEditable, window?.isKeyWindow == true else { return }
-            if window?.makeFirstResponder(self) == true, singleLine { selectAll(nil) }
+            if window?.makeFirstResponder(self) == true, singleLine { moveToEndOfDocument(nil) }
         }
     }
 
