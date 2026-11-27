@@ -7,8 +7,9 @@ final class NotePresentation: ObservableObject {
     static let toolbarHeight = toolbarRowHeight + toolbarTopPadding
     static let toolbarRestHeight: CGFloat = 8
     static let headerHeight: CGFloat = 34
-    static let collapsedHeight: CGFloat = 42
+    static let collapsedBarHeight: CGFloat = 42
     static let collapsedInset: CGFloat = 4
+    static let collapsedHeight = collapsedBarHeight + 2 * collapsedInset
     static let collapsedHeaderOffset = (collapsedHeight - headerHeight) / 2
     static let footerHeight: CGFloat = 48
     static let contentPadding: CGFloat = 14
