@@ -216,7 +216,6 @@ struct NoteView: View {
         let actionHeight: CGFloat = 24
         let bottomInset = panelInset + borderWidth
         let verticalPadding = (NotePresentation.footerHeight - separatorHeight - actionHeight - bottomInset) / 2
-        let checkboxColumnWidth = TaskRow.checkboxSize + TaskRow.checkboxGap
         let listID = note.list.id
         let draft = Binding(get: { drafts[listID, default: ""] }, set: { drafts[listID] = $0 })
         let hasDraft = !draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -232,7 +231,7 @@ struct NoteView: View {
                     footerFocusRequest += 1
                 } label: {
                     TaskActionIcon(symbol: .add, palette: palette)
-                        .frame(width: checkboxColumnWidth, height: actionHeight, alignment: .leading)
+                        .frame(width: TaskRow.checkboxColumnWidth, height: actionHeight, alignment: .leading)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

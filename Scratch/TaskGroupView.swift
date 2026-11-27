@@ -88,7 +88,6 @@ private struct AddSubtaskRow: View {
 
     private var addIcon: some View {
         TaskActionIcon(symbol: .add, palette: palette)
-            .frame(width: 15)
     }
 
     private func close() {
@@ -109,7 +108,7 @@ struct TaskActionIcon: View {
     let palette: NotePalette
 
     var body: some View {
-        let size: CGFloat = symbol == .add ? TaskRow.checkboxSize : 15
+        let size: CGFloat = symbol == .add ? TaskRow.checkboxSize : 13
         Image(symbol.rawValue)
             .resizable()
             .renderingMode(.template)

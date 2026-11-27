@@ -3,8 +3,8 @@ import SwiftUI
 
 struct TaskRow: View {
     static let subtaskIndent: CGFloat = 24
-    static let checkboxSize: CGFloat = 13
-    static let checkboxGap: CGFloat = 8
+    static let checkboxSize: CGFloat = 15
+    static let checkboxColumnWidth: CGFloat = 21
 
     let task: NoteTask
     @ObservedObject var note: NoteTasks
@@ -91,6 +91,7 @@ struct TaskRow: View {
         let isFilled = task.isCompleted || hasCompletedSubtasks
         let isHighlighted = isFocused && isCheckboxHovered
         let shape = RoundedRectangle(cornerRadius: 3)
+        let symbolScale = Self.checkboxSize / 13
         return Button {
             note.toggle(task)
         } label: {
@@ -107,13 +108,14 @@ struct TaskRow: View {
                                 path.addLine(to: CGPoint(x: 10, y: 6.5))
                             }
                         }
+                        .applying(CGAffineTransform(scaleX: symbolScale, y: symbolScale))
                         .stroke(palette.paper, style: StrokeStyle(lineWidth: 1.1, lineCap: .round, lineJoin: .round))
                     } else {
                         shape.strokeBorder(palette.accent, lineWidth: 1)
                     }
                 }
                 .frame(width: Self.checkboxSize, height: Self.checkboxSize)
-                .frame(width: Self.checkboxSize + Self.checkboxGap, height: 20, alignment: .leading)
+                .frame(width: Self.checkboxColumnWidth, height: 20, alignment: .leading)
                 .contentShape(Rectangle())
                 .onHover { isCheckboxHovered = $0 }
         }
