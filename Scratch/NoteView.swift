@@ -7,7 +7,7 @@ final class NotePresentation: ObservableObject {
     static let toolbarHeight = toolbarRowHeight + toolbarTopPadding
     static let toolbarRestHeight: CGFloat = 8
     static let headerHeight: CGFloat = 34
-    static let footerHeight: CGFloat = 43
+    static let footerHeight: CGFloat = 46
     static let contentPadding: CGFloat = 14
 
     struct WindowLayout: Equatable {
@@ -207,6 +207,9 @@ struct NoteView: View {
     }
 
     private var footer: some View {
+        let separatorHeight: CGFloat = 1
+        let actionHeight: CGFloat = 24
+        let verticalPadding = (NotePresentation.footerHeight - separatorHeight - actionHeight) / 2
         let listID = note.list.id
         let draft = Binding(get: { drafts[listID, default: ""] }, set: { drafts[listID] = $0 })
         let hasDraft = !draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -217,24 +220,22 @@ struct NoteView: View {
         return VStack(alignment: .leading, spacing: 0) {
             Rectangle()
                 .fill(palette.accent.opacity(0.22))
-                .frame(height: 1)
-            HStack(alignment: .bottom, spacing: 0) {
+                .frame(height: separatorHeight)
+            HStack(spacing: 0) {
                 Button {
                     if hasDraft { submit() }
                     footerFocusRequest += 1
                 } label: {
                     TaskActionIcon(symbol: .add, palette: palette)
-                        .frame(width: TaskActionIcon.size + TaskActionIcon.textGap, height: 24, alignment: .leading)
+                        .frame(width: TaskActionIcon.size + TaskActionIcon.textGap, height: actionHeight, alignment: .leading)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Add task")
                 TaskTextField(placeholder: "Add task…", text: draft, palette: palette, isEnabled: controlsInteractive,
                               focusRequest: footerFocusRequest, submit: submit)
-                    .padding(.bottom, 2.5)
             }
-            .padding(.top, 7)
-            .padding(.bottom, 11)
+            .padding(.vertical, verticalPadding)
             if let error = note.errorMessage {
                 Text(error)
                     .font(.caption)
