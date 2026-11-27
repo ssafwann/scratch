@@ -2,7 +2,9 @@ import SwiftUI
 
 @MainActor
 final class NotePresentation: ObservableObject {
-    static let toolbarHeight: CGFloat = 28
+    static let toolbarRowHeight: CGFloat = 28
+    static let toolbarTopPadding: CGFloat = 5
+    static let toolbarHeight = toolbarRowHeight + toolbarTopPadding
     static let toolbarRestHeight: CGFloat = 8
     static let headerHeight: CGFloat = 34
     static let footerHeight: CGFloat = 37
@@ -131,7 +133,9 @@ struct NoteView: View {
                             isPinned: presentation.isPinned,
                             toggleAppearance: { appearance = colorScheme == .dark ? .light : .dark },
                             toggleCollapse: toggleCollapse, togglePin: togglePin, close: close)
-                    .frame(height: visibleHeight)
+                    .frame(height: NotePresentation.toolbarRowHeight)
+                    .padding(.top, NotePresentation.toolbarTopPadding)
+                    .frame(height: visibleHeight, alignment: .bottom)
                     .clipped()
                     .opacity(presentation.showsEdges ? 1 : 0)
                     .allowsHitTesting(controlsInteractive)

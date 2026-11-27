@@ -12,7 +12,7 @@ struct NoteToolbar: View {
     let close: () -> Void
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 6) {
             button(isDark ? "sun" : "moon", label: isDark ? "Switch to light mode" : "Switch to dark mode",
                    action: toggleAppearance)
             completedMenu
