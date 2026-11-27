@@ -42,6 +42,8 @@ struct NoteView: View {
     @State private var footerFocusRequest = 0
 
     private let noteShape = RoundedRectangle(cornerRadius: 11)
+    // Keep the drawn corners inside AppKit's larger corner clip.
+    private let panelInset: CGFloat = 2
 
     private var colorScheme: ColorScheme { appearance.colorScheme ?? systemColorScheme }
 
@@ -71,12 +73,14 @@ struct NoteView: View {
                 noteShape
                     .padding(.top, hiddenTop)
                     .padding(.bottom, hiddenBottom)
+                    .padding(panelInset)
             }
             .overlay {
                 noteShape
                     .strokeBorder(palette.accent.opacity(0.22), lineWidth: 1)
                     .padding(.top, hiddenTop)
                     .padding(.bottom, hiddenBottom)
+                    .padding(panelInset)
                     .allowsHitTesting(false)
             }
         }
