@@ -7,7 +7,7 @@ final class NotePresentation: ObservableObject {
     static let toolbarHeight = toolbarRowHeight + toolbarTopPadding
     static let toolbarRestHeight: CGFloat = 8
     static let headerHeight: CGFloat = 34
-    static let footerHeight: CGFloat = 46
+    static let footerHeight: CGFloat = 48
     static let contentPadding: CGFloat = 14
 
     struct WindowLayout: Equatable {
