@@ -19,6 +19,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
     private static let frameKey = "noteFrame"
     private static let pinnedKey = "notePinned"
     private static let revealAnimation = Animation.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.18)
+    private static let defaultSize = NSSize(width: 320, height: 360)
     private static let minimumSize = NSSize(width: 280, height: 200)
 
     private let defaults: UserDefaults
@@ -26,7 +27,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
     private let note: NoteTasks
     private let didClose: () -> Void
     private var footerHeight = NotePresentation.footerHeight
-    private var expandedHeight: CGFloat = 382
+    private var expandedHeight = defaultSize.height
     private var transitionID = 0
     private var isTransitioning = false
 
@@ -40,7 +41,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         presentation = NotePresentation(isPinned: pinned)
 
         let panel = NotePanel(
-            contentRect: NSRect(x: 0, y: 0, width: 340, height: 382),
+            contentRect: NSRect(origin: .zero, size: Self.defaultSize),
             styleMask: [.borderless, .closable, .resizable],
             backing: .buffered,
             defer: false
