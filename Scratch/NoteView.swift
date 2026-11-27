@@ -7,6 +7,9 @@ final class NotePresentation: ObservableObject {
     static let toolbarHeight = toolbarRowHeight + toolbarTopPadding
     static let toolbarRestHeight: CGFloat = 8
     static let headerHeight: CGFloat = 34
+    static let collapsedHeight: CGFloat = 42
+    static let collapsedInset: CGFloat = 4
+    static let collapsedHeaderOffset = (collapsedHeight - headerHeight) / 2
     static let footerHeight: CGFloat = 48
     static let contentPadding: CGFloat = 14
 
@@ -60,10 +63,12 @@ struct NoteView: View {
         GeometryReader { geometry in
             let layout = presentation.windowLayout
             let topSpace = layout.isCompact ? 0 : layout.top + NotePresentation.toolbarRestHeight
-            let hiddenTop = presentation.showsEdges ? 0 : presentation.showsTasks ? layout.top : topSpace
+            let collapsedTop = layout.isCompact ? 0 : topSpace - NotePresentation.collapsedHeaderOffset
+            let hiddenTop = presentation.showsEdges ? 0 : presentation.showsTasks ? layout.top : collapsedTop
             let hiddenBottom = presentation.showsTasks
                 ? (presentation.showsEdges ? 0 : layout.bottom)
-                : max(0, geometry.size.height - topSpace - NotePresentation.headerHeight)
+                : max(0, geometry.size.height - collapsedTop - NotePresentation.collapsedHeight)
+            let inset = presentation.showsTasks ? panelInset : NotePresentation.collapsedInset
 
             // The window reserves these slots before the reveal. Only the mask and the
             // controls animate, so the title and the scroll view keep their coordinates.
@@ -78,14 +83,14 @@ struct NoteView: View {
                 noteShape
                     .padding(.top, hiddenTop)
                     .padding(.bottom, hiddenBottom)
-                    .padding(panelInset)
+                    .padding(inset)
             }
             .overlay {
                 noteShape
                     .strokeBorder(palette.accent.opacity(0.22), lineWidth: borderWidth)
                     .padding(.top, hiddenTop)
                     .padding(.bottom, hiddenBottom)
-                    .padding(panelInset)
+                    .padding(inset)
                     .allowsHitTesting(false)
             }
         }
@@ -197,7 +202,7 @@ struct NoteView: View {
             }
         }
         .padding(.horizontal, NotePresentation.contentPadding)
-        .frame(height: NotePresentation.headerHeight)
+        .frame(height: presentation.windowLayout.isCompact ? NotePresentation.collapsedHeight : NotePresentation.headerHeight)
     }
 
     private var remainingPill: some View {
