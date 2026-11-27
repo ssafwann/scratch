@@ -58,7 +58,7 @@ private struct AddSubtaskRow: View {
         Group {
             if isAdding {
                 HStack(spacing: TaskCreationIcon.textGap) {
-                    TaskCreationIcon()
+                    TaskCreationIcon(palette: palette)
                     TaskTextField(placeholder: "Add subtask", text: $text, palette: palette,
                                   autofocus: true, cancel: close) {
                         if add(text) { close() }
@@ -69,7 +69,7 @@ private struct AddSubtaskRow: View {
                     isAdding = true
                 } label: {
                     HStack(spacing: TaskCreationIcon.textGap) {
-                        TaskCreationIcon()
+                        TaskCreationIcon(palette: palette)
                         Text("Add subtask")
                             .font(.system(size: 13))
                     }
@@ -96,10 +96,13 @@ struct TaskCreationIcon: View {
     static let size: CGFloat = 15
     static let textGap: CGFloat = 8
 
+    let palette: NotePalette
+
     var body: some View {
         Image("add-subtask")
             .resizable()
             .renderingMode(.template)
+            .foregroundStyle(palette.accent.opacity(0.45))
             .frame(width: Self.size, height: Self.size)
             .accessibilityHidden(true)
     }
