@@ -8,12 +8,13 @@ struct TaskTextField: View {
     var autofocus = false
     var singleLine = false
     var isEnabled = true
+    var focusRequest = 0
     var cancel: (() -> Void)?
     let submit: () -> Void
 
     var body: some View {
         Editor(text: $text, palette: palette, label: placeholder, autofocus: autofocus, singleLine: singleLine,
-               isEnabled: isEnabled,
+               isEnabled: isEnabled, focusRequest: focusRequest,
                cancel: cancel, submit: submit)
             .overlay(alignment: .topLeading) {
                 if text.isEmpty {
@@ -35,6 +36,7 @@ private struct Editor: NSViewRepresentable {
     let autofocus: Bool
     let singleLine: Bool
     let isEnabled: Bool
+    let focusRequest: Int
     let cancel: (() -> Void)?
     let submit: () -> Void
 
@@ -82,6 +84,10 @@ private struct Editor: NSViewRepresentable {
         if editor.string != text {
             editor.string = text
         }
+        if context.coordinator.focusRequest != focusRequest {
+            context.coordinator.focusRequest = focusRequest
+            editor.requestFocus()
+        }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
@@ -98,14 +104,16 @@ private struct Editor: NSViewRepresentable {
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(text: $text)
+        Coordinator(text: $text, focusRequest: focusRequest)
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {
         var text: Binding<String>
+        var focusRequest: Int
 
-        init(text: Binding<String>) {
+        init(text: Binding<String>, focusRequest: Int) {
             self.text = text
+            self.focusRequest = focusRequest
         }
 
         func textDidChange(_ notification: Notification) {
@@ -123,9 +131,12 @@ private final class TaskEditor: NSTextView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        guard autofocus, window != nil else { return }
+        if autofocus { requestFocus() }
+    }
+
+    func requestFocus() {
         Task { @MainActor [weak self] in
-            guard let self, window?.isKeyWindow == true else { return }
+            guard let self, isEditable, window?.isKeyWindow == true else { return }
             if window?.makeFirstResponder(self) == true, singleLine { selectAll(nil) }
         }
     }

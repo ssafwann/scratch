@@ -39,6 +39,7 @@ struct NoteView: View {
 
     @State private var drag = TaskDrag()
     @State private var drafts: [Int64: String] = [:]
+    @State private var footerFocusRequest = 0
 
     private var colorScheme: ColorScheme { appearance.colorScheme ?? systemColorScheme }
 
@@ -195,13 +196,32 @@ struct NoteView: View {
     private var footer: some View {
         let listID = note.list.id
         let draft = Binding(get: { drafts[listID, default: ""] }, set: { drafts[listID] = $0 })
+        let hasDraft = !draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let submit = {
+            guard note.finishRenaming(), note.finishEditing(), note.add(draft.wrappedValue) else { return }
+            drafts.removeValue(forKey: listID)
+        }
         return VStack(alignment: .leading, spacing: 0) {
             Rectangle()
                 .fill(palette.accent.opacity(0.22))
                 .frame(height: 1)
-            TaskTextField(placeholder: "Add task…", text: draft, palette: palette, isEnabled: controlsInteractive) {
-                guard note.finishRenaming(), note.finishEditing(), note.add(draft.wrappedValue) else { return }
-                drafts.removeValue(forKey: listID)
+            HStack(alignment: .bottom, spacing: 4) {
+                Button {
+                    if hasDraft { submit() }
+                    footerFocusRequest += 1
+                } label: {
+                    Image("add-subtask")
+                        .resizable()
+                        .renderingMode(.template)
+                        .frame(width: 16, height: 16)
+                        .foregroundStyle(palette.accent.opacity(hasDraft ? 0.85 : 0.45))
+                        .frame(width: 22, height: 19, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Add task")
+                TaskTextField(placeholder: "Add task…", text: draft, palette: palette, isEnabled: controlsInteractive,
+                              focusRequest: footerFocusRequest, submit: submit)
             }
             .padding(.vertical, 12)
             if let error = note.errorMessage {
