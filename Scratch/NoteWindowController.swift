@@ -41,20 +41,14 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
 
         let panel = NotePanel(
             contentRect: NSRect(x: 0, y: 0, width: 340, height: 382),
-            styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
+            styleMask: [.borderless, .closable, .resizable],
             backing: .buffered,
             defer: false
         )
         super.init(window: panel)
 
         panel.title = "Scratch"
-        panel.titleVisibility = .hidden
-        panel.titlebarAppearsTransparent = true
-        panel.titlebarSeparatorStyle = .none
         panel.tabbingMode = .disallowed
-        for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-            panel.standardWindowButton(button)?.isHidden = true
-        }
         panel.delegate = self
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
