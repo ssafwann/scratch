@@ -45,6 +45,7 @@ struct NoteView: View {
     @State private var footerFocusRequest = 0
 
     private let noteShape = RoundedRectangle(cornerRadius: 11)
+    private let borderWidth: CGFloat = 1
     // Keep the drawn corners inside AppKit's larger corner clip.
     private let panelInset: CGFloat = 2
 
@@ -80,7 +81,7 @@ struct NoteView: View {
             }
             .overlay {
                 noteShape
-                    .strokeBorder(palette.accent.opacity(0.22), lineWidth: 1)
+                    .strokeBorder(palette.accent.opacity(0.22), lineWidth: borderWidth)
                     .padding(.top, hiddenTop)
                     .padding(.bottom, hiddenBottom)
                     .padding(panelInset)
@@ -209,7 +210,10 @@ struct NoteView: View {
     private var footer: some View {
         let separatorHeight: CGFloat = 1
         let actionHeight: CGFloat = 24
-        let verticalPadding = (NotePresentation.footerHeight - separatorHeight - actionHeight) / 2
+        let bottomInset = panelInset + borderWidth
+        let verticalPadding = (NotePresentation.footerHeight - separatorHeight - actionHeight - bottomInset) / 2
+        let checkboxColumnWidth = TaskRow.checkboxSize + TaskRow.checkboxGap
+        let iconOffset = (TaskRow.checkboxSize - TaskActionIcon.size) / 2
         let listID = note.list.id
         let draft = Binding(get: { drafts[listID, default: ""] }, set: { drafts[listID] = $0 })
         let hasDraft = !draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -227,7 +231,8 @@ struct NoteView: View {
                     footerFocusRequest += 1
                 } label: {
                     TaskActionIcon(symbol: .add, palette: palette)
-                        .frame(width: TaskActionIcon.size + TaskActionIcon.textGap, height: actionHeight, alignment: .leading)
+                        .offset(x: iconOffset)
+                        .frame(width: checkboxColumnWidth, height: actionHeight, alignment: .leading)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -236,6 +241,7 @@ struct NoteView: View {
                               focusRequest: footerFocusRequest, submit: submit)
             }
             .padding(.vertical, verticalPadding)
+            .padding(.bottom, bottomInset)
             if let error = note.errorMessage {
                 Text(error)
                     .font(.caption)
