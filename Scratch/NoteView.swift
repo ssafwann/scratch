@@ -114,7 +114,8 @@ struct NoteView: View {
             }
             .padding(.horizontal, NotePresentation.contentPadding)
             .padding(.top, 0.5)
-            .padding(.bottom, 2)
+            // Keep the gap after the final row inside the scrollable content.
+            .padding(.bottom, 10 + (presentation.showsEdges ? 0 : panelInset))
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .id(note.list.id)
@@ -122,7 +123,6 @@ struct NoteView: View {
             drag.viewport = $0
         }
         .padding(.top, 6.5 + separatorHeight)
-        .padding(.bottom, 8)
         .overlay(alignment: .top) {
             separator
                 .padding(.horizontal, NotePresentation.contentPadding)
