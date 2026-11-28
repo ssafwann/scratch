@@ -12,7 +12,7 @@ final class NotePresentation: ObservableObject {
     static let collapsedHeight = collapsedBarHeight + 2 * collapsedInset
     static let collapsedHeaderOffset = (collapsedHeight - headerHeight) / 2
     static let footerHeight: CGFloat = 48
-    static let contentPadding: CGFloat = 14
+    static let contentPadding: CGFloat = 16
 
     struct WindowLayout: Equatable {
         var top: CGFloat = 0
@@ -182,7 +182,8 @@ struct NoteView: View {
     }
 
     private var header: some View {
-        Group {
+        let insetAdjustment = presentation.showsTasks ? 0 : NotePresentation.collapsedInset - panelInset
+        return Group {
             if presentation.isCollapsed {
                 Button(action: toggleCollapse) {
                     HStack(spacing: 6) {
@@ -201,7 +202,7 @@ struct NoteView: View {
                 ListTabs(note: note, palette: palette, isFocused: presentation.isFocused, countPill: remainingPill)
             }
         }
-        .padding(.horizontal, NotePresentation.contentPadding)
+        .padding(.horizontal, NotePresentation.contentPadding + insetAdjustment)
         .frame(height: presentation.windowLayout.isCompact ? NotePresentation.collapsedHeight : NotePresentation.headerHeight)
     }
 
