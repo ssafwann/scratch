@@ -193,13 +193,7 @@ struct NoteView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Expand \(note.list.name)")
             } else {
-                HStack(spacing: 6) {
-                    ListTabs(note: note, palette: palette, isFocused: presentation.isFocused)
-                    if !presentation.isFocused {
-                        Spacer(minLength: 6)
-                        remainingPill
-                    }
-                }
+                ListTabs(note: note, palette: palette, isFocused: presentation.isFocused, countPill: remainingPill)
             }
         }
         .padding(.horizontal, NotePresentation.contentPadding)
