@@ -79,6 +79,7 @@ struct NoteView: View {
                 taskList
                     .frame(height: layout.isCompact ? 0 : nil, alignment: .top)
                     .clipped()
+                    .padding(.top, layout.isCompact ? 0 : -1)
                 footerSlot(height: layout.bottom)
             }
             .background(palette.paper)
