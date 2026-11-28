@@ -1,6 +1,8 @@
 import ScratchData
 import SwiftUI
 
+private let rowVerticalPadding: CGFloat = 3
+
 struct TaskGroupView: View {
     let group: NoteTasks.TaskGroup
     @ObservedObject var note: NoteTasks
@@ -40,7 +42,7 @@ struct TaskGroupView: View {
     private func row(_ task: NoteTask, hasCompletedSubtasks: Bool = false) -> some View {
         TaskRow(task: task, note: note, palette: palette, isFocused: isFocused,
                 hasCompletedSubtasks: hasCompletedSubtasks)
-            .padding(.vertical, 3.5)
+            .padding(.vertical, rowVerticalPadding)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TaskDrag.coordinateSpace)) } action: {
                 drag.rowFrames[task.id] = $0
             }
@@ -82,7 +84,7 @@ private struct AddSubtaskRow: View {
         .foregroundStyle(palette.composerTint)
         .padding(.leading, TaskRow.subtaskIndent)
         .padding(.trailing, 22)
-        .padding(.vertical, 3.5)
+        .padding(.vertical, rowVerticalPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 

@@ -116,9 +116,9 @@ struct NoteView: View {
             }
             .padding(.horizontal, NotePresentation.contentPadding)
             // Offset the first row's padding to keep its resting gap at 13 points.
-            .padding(.top, -1)
+            .padding(.top, -0.5)
             // Keep the gap after the final row inside the scrollable content.
-            .padding(.bottom, 12 + (presentation.showsEdges ? 0 : panelInset))
+            .padding(.bottom, 12.5 + (presentation.showsEdges ? 0 : panelInset))
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .id(note.list.id)
