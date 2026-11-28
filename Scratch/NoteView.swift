@@ -113,16 +113,17 @@ struct NoteView: View {
                 }
             }
             .padding(.horizontal, NotePresentation.contentPadding)
-            .padding(.top, 0.5)
+            // Offset the first row's padding to keep its resting gap at 13 points.
+            .padding(.top, -1)
             // Keep the gap after the final row inside the scrollable content.
-            .padding(.bottom, 10 + (presentation.showsEdges ? 0 : panelInset))
+            .padding(.bottom, 12 + (presentation.showsEdges ? 0 : panelInset))
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .id(note.list.id)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TaskDrag.coordinateSpace)) } action: {
             drag.viewport = $0
         }
-        .padding(.top, 6.5 + separatorHeight)
+        .padding(.top, 8 + separatorHeight)
         .overlay(alignment: .top) {
             separator
                 .padding(.horizontal, NotePresentation.contentPadding)
