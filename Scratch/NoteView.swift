@@ -113,13 +113,15 @@ struct NoteView: View {
                 }
             }
             .padding(.horizontal, NotePresentation.contentPadding)
+            .padding(.vertical, 2)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .id(note.list.id)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TaskDrag.coordinateSpace)) } action: {
             drag.viewport = $0
         }
-        .padding(.vertical, 7)
+        .padding(.vertical, 8)
+        .padding(.top, separatorHeight)
         .overlay(alignment: .top) {
             separator
                 .padding(.horizontal, NotePresentation.contentPadding)
