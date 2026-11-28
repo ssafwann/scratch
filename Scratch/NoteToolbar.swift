@@ -2,6 +2,8 @@ import AppKit
 import SwiftUI
 
 struct NoteToolbar: View {
+    private static let outlinedIconSize: CGFloat = 15
+
     @ObservedObject var note: NoteTasks
     let palette: NotePalette
     let isDark: Bool
@@ -21,7 +23,8 @@ struct NoteToolbar: View {
             }
             Spacer()
             button("chevron-up", label: "Collapse Note", size: 17, action: toggleCollapse)
-            button(isPinned ? "pin-filled" : "pin", label: isPinned ? "Unpin Note" : "Pin Note", action: togglePin)
+            button(isPinned ? "pin-filled" : "pin", label: isPinned ? "Unpin Note" : "Pin Note",
+                   size: isPinned ? 13 : Self.outlinedIconSize, action: togglePin)
             button("x", label: "Close", action: close)
         }
         .padding(.horizontal, NotePresentation.contentPadding)
@@ -35,17 +38,18 @@ struct NoteToolbar: View {
         } label: {
             Image(nsImage: filterIcon)
         }
-        .menuStyle(.borderlessButton)
+        .menuStyle(.button)
         .menuIndicator(.hidden)
+        .buttonStyle(ToolbarButtonStyle())
         .fixedSize()
-        .modifier(ToolbarHitArea(accent: palette.accent))
         .accessibilityLabel("Completed tasks")
         .help("Completed tasks")
     }
 
     private var filterIcon: NSImage {
         let tint = NSColor(palette.accent)
-        return NSImage(size: NSSize(width: 14, height: 14), flipped: false) { rect in
+        let size = Self.outlinedIconSize
+        return NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
             guard let source = NSImage(named: "list-filter") else { return false }
             source.draw(in: rect)
             tint.setFill()
@@ -61,7 +65,7 @@ struct NoteToolbar: View {
         )
     }
 
-    private func button(_ name: String, label: String, size: CGFloat = 14, opacity: Double = 1,
+    private func button(_ name: String, label: String, size: CGFloat = Self.outlinedIconSize, opacity: Double = 1,
                         action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(name)
@@ -69,22 +73,29 @@ struct NoteToolbar: View {
                 .renderingMode(.template)
                 .foregroundStyle(palette.accent.opacity(opacity))
                 .frame(width: size, height: size)
-                .modifier(ToolbarHitArea(accent: palette.accent))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ToolbarButtonStyle())
         .accessibilityLabel(label)
         .help(label)
     }
 }
 
-private struct ToolbarHitArea: ViewModifier {
-    let accent: Color
+private struct ToolbarButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.modifier(ToolbarButtonFeedback(isPressed: configuration.isPressed))
+    }
+}
+
+private struct ToolbarButtonFeedback: ViewModifier {
+    let isPressed: Bool
+
     @State private var isHovered = false
 
     func body(content: Content) -> some View {
-        content
+        let tintOpacity = isPressed ? 0.72 : (isHovered ? 0.86 : 1)
+        return content
+            .opacity(tintOpacity)
             .frame(width: 24, height: 24)
-            .background(accent.opacity(isHovered ? 0.1 : 0), in: RoundedRectangle(cornerRadius: 5))
             .contentShape(Rectangle())
             .onHover { isHovered = $0 }
     }
