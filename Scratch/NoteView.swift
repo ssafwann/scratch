@@ -77,6 +77,8 @@ struct NoteView: View {
                 toolbarSlot(height: topSpace)
                 header
                 taskList
+                    .frame(height: layout.isCompact ? 0 : nil, alignment: .top)
+                    .clipped()
                 footerSlot(height: layout.bottom)
             }
             .background(palette.paper)
