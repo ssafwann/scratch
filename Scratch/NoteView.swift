@@ -3,7 +3,7 @@ import SwiftUI
 @MainActor
 final class NotePresentation: ObservableObject {
     static let toolbarRowHeight: CGFloat = 28
-    static let toolbarTopPadding: CGFloat = 5
+    static let toolbarTopPadding: CGFloat = 7
     static let toolbarHeight = toolbarRowHeight + toolbarTopPadding
     static let toolbarRestHeight: CGFloat = 8
     static let headerHeight: CGFloat = 34
