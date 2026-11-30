@@ -92,17 +92,14 @@ final class NoteTasks {
                 }
             }
 
-            func arranged<T>(_ items: [T], isCompleted: (T) -> Bool) -> [T] {
-                guard hide || moveToBottom else { return items }
-                let open = items.filter { !isCompleted($0) }
-                return hide ? open : open + items.filter(isCompleted)
-            }
-
-            if hide || moveToBottom {
-                groups = arranged(groups) { $0.parent.isCompleted }
+            if hide {
+                groups.removeAll { $0.parent.isCompleted }
                 for index in groups.indices {
-                    groups[index].children = arranged(groups[index].children, isCompleted: \.isCompleted)
+                    groups[index].children.removeAll(where: \.isCompleted)
                 }
+            } else if moveToBottom {
+                // Parent completion already tracks all its subtasks. Keep the group intact.
+                groups = groups.filter { !$0.parent.isCompleted } + groups.filter { $0.parent.isCompleted }
             }
             self.ids = ids
             self.groups = groups
