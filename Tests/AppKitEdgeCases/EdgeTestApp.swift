@@ -31,8 +31,15 @@ private final class EdgeTestDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.activate()
-        controller.showInitialWindow()
+        if ProcessInfo.processInfo.environment["SCRATCH_EDGE_LAUNCH_ONLY"] == "1" {
+            Task { @MainActor in
+                await controller.runLaunchAudit()
+                fflush(nil)
+                NSApp.terminate(nil)
+            }
+            return
+        }
+        controller.showInitialWindow(launch: .manual)
         Task { @MainActor in await controller.runEdgeAudit() }
     }
 

@@ -232,6 +232,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
     private var transitionID = 0
     private var isTransitioning = false
     private var isPresentingInitialWindow = true
+    private var awaitsInitialActivation = false
 
     private var isUpdatingFrame: Bool { (window as? NotePanel)?.isAdjustingNoteFrame == true }
 
@@ -293,11 +294,18 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         expandedHeight = panel.frame.height
     }
 
-    func showInitialWindow() {
+    func showInitialWindow(launch: ScratchLaunch) {
         guard let panel = window as? NotePanel else { return }
         // Let AppKit settle the initial key state before SwiftUI lays out the note.
         panel.alphaValue = 0
-        panel.makeKeyAndOrderFront(nil)
+        switch launch {
+        case .manual:
+            NSApp.activate()
+            panel.makeKeyAndOrderFront(nil)
+        case .login:
+            awaitsInitialActivation = true
+            panel.orderFront(nil)
+        }
 
         let hostingView = NoteHostingView(rootView: NoteView(
             presentation: presentation,
@@ -343,6 +351,12 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         // A mouse-up can go to another app after activation changes mid-drag.
         (window as? NotePanel)?.finishInterruptedPointerDrag()
         if presentation.isFocused { resignFocus() }
+    }
+
+    func applicationDidBecomeActive() {
+        guard awaitsInitialActivation else { return }
+        awaitsInitialActivation = false
+        if window?.isKeyWindow == false { window?.makeKeyAndOrderFront(nil) }
     }
 
     private func resignFocus() {
