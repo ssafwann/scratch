@@ -13,10 +13,11 @@ struct NoteToolbar: View {
     let togglePin: () -> Void
     let close: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         HStack(spacing: 6) {
-            button(isDark ? "sun" : "moon", label: isDark ? "Switch to light mode" : "Switch to dark mode",
-                   action: toggleAppearance)
+            themeButton
             completedMenu
             if note.hasCompletedTasks {
                 button("wand-sparkles", label: "Clear completed tasks", opacity: 0.75, action: note.clearCompleted)
@@ -29,6 +30,36 @@ struct NoteToolbar: View {
         }
         .padding(.horizontal, NotePresentation.contentPadding)
         .environment(\.colorScheme, isDark ? .dark : .light)
+    }
+
+    private var themeButton: some View {
+        let label = isDark ? "Switch to light mode" : "Switch to dark mode"
+        return Button(action: toggleAppearance) {
+            ZStack {
+                themeIcon("sun", visible: !isDark, hiddenAngle: -90)
+                themeIcon("moon", visible: isDark, hiddenAngle: 90)
+            }
+            .frame(width: 16, height: 16)
+            .accessibilityHidden(true)
+        }
+        .buttonStyle(ToolbarButtonStyle())
+        .accessibilityLabel(label)
+        .help(label)
+    }
+
+    private func themeIcon(_ name: String, visible: Bool, hiddenAngle: Double) -> some View {
+        Image(name)
+            .resizable()
+            .renderingMode(.template)
+            .foregroundStyle(palette.accent)
+            .frame(width: 16, height: 16)
+            .animation(reduceMotion ? nil : NoteAppearance.ease(duration: 0.30)) { icon in
+                icon.rotationEffect(.degrees(visible ? 0 : hiddenAngle))
+                    .scaleEffect(visible ? 1 : 0.4)
+            }
+            .animation(reduceMotion ? nil : NoteAppearance.ease(duration: 0.25)) { icon in
+                icon.opacity(visible ? 1 : 0)
+            }
     }
 
     private var completedMenu: some View {

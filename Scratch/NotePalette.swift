@@ -16,19 +16,21 @@ struct NotePalette {
         (0xE6F1FB, 0x042C53, 0x0C447C, 0xB5D4F4)
     ]
 
-    static func forList(at index: Int, colorScheme: ColorScheme) -> NotePalette {
+    static func forList(at index: Int, darkness: Double) -> NotePalette {
         let colors = colors[index]
-        if colorScheme == .dark {
-            return NotePalette(paper: rgb(colors.darkPaper), ink: rgb(colors.lightPaper), accent: rgb(colors.darkAccent))
-        }
-        return NotePalette(paper: rgb(colors.lightPaper), ink: rgb(colors.darkPaper), accent: rgb(colors.lightAccent))
+        return NotePalette(
+            paper: mix(colors.lightPaper, colors.darkPaper, darkness),
+            ink: mix(colors.darkPaper, colors.lightPaper, darkness),
+            accent: mix(colors.lightAccent, colors.darkAccent, darkness)
+        )
     }
 
-    private static func rgb(_ hex: UInt32) -> Color {
-        Color(
-            red: Double((hex >> 16) & 255) / 255,
-            green: Double((hex >> 8) & 255) / 255,
-            blue: Double(hex & 255) / 255
-        )
+    private static func mix(_ light: UInt32, _ dark: UInt32, _ darkness: Double) -> Color {
+        func channel(_ shift: Int) -> Double {
+            let start = Double((light >> shift) & 255)
+            let end = Double((dark >> shift) & 255)
+            return (start + (end - start) * darkness) / 255
+        }
+        return Color(red: channel(16), green: channel(8), blue: channel(0))
     }
 }

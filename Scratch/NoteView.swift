@@ -42,7 +42,49 @@ struct NoteView: View {
     let resizeFooter: (CGFloat) -> Void
 
     @Environment(\.colorScheme) private var systemColorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("noteAppearance") private var appearance = NoteAppearance.system
+    @State private var themeListID: Int64?
+
+    var body: some View {
+        let colorScheme = appearance.colorScheme ?? systemColorScheme
+        let isDark = colorScheme == .dark
+        NoteContent(presentation: presentation, note: note, togglePin: togglePin, close: close,
+                    toggleCollapse: toggleCollapse, resizeFooter: resizeFooter, isDark: isDark,
+                    toggleAppearance: {
+                        themeListID = note.list.id
+                        appearance = isDark ? .light : .dark
+                    },
+                    themeListID: themeListID, darkness: isDark ? 1 : 0)
+            .transaction(value: colorScheme) { transaction in
+                guard !reduceMotion, themeListID == note.list.id else { return }
+                transaction.animation = NoteAppearance.ease(duration: 0.25)
+                transaction[PaletteTransitionKey.self] = true
+            }
+            .onChange(of: note.list.id) { _, _ in themeListID = nil }
+    }
+}
+
+private struct PaletteTransitionKey: TransactionKey {
+    static let defaultValue = false
+}
+
+private struct NoteContent: View, Animatable {
+    @ObservedObject var presentation: NotePresentation
+    @ObservedObject var note: NoteTasks
+    let togglePin: () -> Void
+    let close: () -> Void
+    let toggleCollapse: () -> Void
+    let resizeFooter: (CGFloat) -> Void
+    let isDark: Bool
+    let toggleAppearance: () -> Void
+    let themeListID: Int64?
+    nonisolated var darkness: Double
+
+    nonisolated var animatableData: Double {
+        get { darkness }
+        set { darkness = newValue }
+    }
 
     @State private var drag = TaskDrag()
     @State private var drafts: [Int64: String] = [:]
@@ -54,10 +96,9 @@ struct NoteView: View {
     // Keep the drawn corners inside AppKit's larger corner clip.
     private let panelInset: CGFloat = 2
 
-    private var colorScheme: ColorScheme { appearance.colorScheme ?? systemColorScheme }
-
     private var palette: NotePalette {
-        NotePalette.forList(at: note.activeIndex, colorScheme: colorScheme)
+        let progress = themeListID == note.list.id ? darkness : (isDark ? 1 : 0)
+        return NotePalette.forList(at: note.activeIndex, darkness: progress)
     }
 
     var body: some View {
@@ -97,6 +138,10 @@ struct NoteView: View {
                     .padding(inset)
                     .allowsHitTesting(false)
             }
+        }
+        .transaction { transaction in
+            // The palette already contains this frame's colors. Draw them directly.
+            if transaction[PaletteTransitionKey.self] { transaction.animation = nil }
         }
         .ignoresSafeArea(.container, edges: .top)
         .coordinateSpace(name: TaskDrag.coordinateSpace)
@@ -148,9 +193,9 @@ struct NoteView: View {
         return Color.clear
             .frame(height: height)
             .overlay(alignment: .bottom) {
-                NoteToolbar(note: note, palette: palette, isDark: colorScheme == .dark,
+                NoteToolbar(note: note, palette: palette, isDark: isDark,
                             isPinned: presentation.isPinned,
-                            toggleAppearance: { appearance = colorScheme == .dark ? .light : .dark },
+                            toggleAppearance: toggleAppearance,
                             toggleCollapse: toggleCollapse, togglePin: togglePin, close: close)
                     .frame(height: NotePresentation.toolbarRowHeight)
                     .padding(.top, NotePresentation.toolbarTopPadding)
@@ -259,7 +304,7 @@ struct NoteView: View {
     }
 }
 
-private enum NoteAppearance: String {
+enum NoteAppearance: String {
     case system, light, dark
 
     var colorScheme: ColorScheme? {
@@ -268,5 +313,9 @@ private enum NoteAppearance: String {
         case .light: .light
         case .dark: .dark
         }
+    }
+
+    static func ease(duration: Double) -> Animation {
+        .timingCurve(0.25, 0.1, 0.25, 1, duration: duration)
     }
 }
