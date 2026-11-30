@@ -286,7 +286,7 @@ private struct NoteContent: View, Animatable {
         }
         return VStack(alignment: .leading, spacing: 0) {
             separator
-            HStack(spacing: 0) {
+            HStack(alignment: .top, spacing: 0) {
                 Button {
                     if hasDraft { submit() }
                     footerFocusRequest += 1
@@ -299,6 +299,7 @@ private struct NoteContent: View, Animatable {
                 .accessibilityLabel("Add task")
                 TaskTextField(placeholder: "Add task…", text: draft, palette: palette, isEnabled: controlsInteractive,
                               focusRequest: footerFocusRequest, submit: submit)
+                    .padding(.top, (actionHeight - TaskTextField.minimumMultilineHeight) / 2)
             }
             .padding(.vertical, verticalPadding)
             .padding(.bottom, bottomInset)
