@@ -283,13 +283,16 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
 
     private func animate(showsEdges: Bool, showsTasks: Bool, id: Int) {
         guard transitionID == id else { return }
-        withAnimation(Self.revealAnimation, completionCriteria: .logicallyComplete) {
-            presentation.showsEdges = showsEdges
-            presentation.showsTasks = showsTasks
-        } completion: { [weak self] in
+        var transaction = Transaction(animation: Self.revealAnimation)
+        transaction[NoteRevealTransitionKey.self] = true
+        transaction.addAnimationCompletion(criteria: .logicallyComplete) { [weak self] in
             guard let self, self.transitionID == id else { return }
             self.isTransitioning = false
             self.setWindowLayout(self.layout(showsEdges: showsEdges, showsTasks: showsTasks))
+        }
+        withTransaction(transaction) {
+            presentation.showsEdges = showsEdges
+            presentation.showsTasks = showsTasks
         }
     }
 
@@ -329,7 +332,9 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         panel.contentMinSize = minimum
         panel.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude,
                                height: layout.isCompact ? NotePresentation.collapsedHeight : CGFloat.greatestFiniteMagnitude)
-        panel.setFrame(target, display: true, animate: false)
+        // SwiftUI will redraw for windowLayout. Avoid forcing an intermediate display
+        // pass while AppKit resizes the backing surface, especially just after a move.
+        panel.setFrame(target, display: false, animate: false)
     }
 
     private func noteFrame(in frame: NSRect) -> NSRect {
