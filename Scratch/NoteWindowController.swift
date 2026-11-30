@@ -67,6 +67,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
     private var panelLayout = NotePresentation.WindowLayout()
     private var frameSaveTimer: Timer?
     private var frameSaveDeadline: Date?
+    private var focusRevealTimer: Timer?
     private var footerHeight = NotePresentation.footerHeight
     private var expandedHeight = defaultSize.height
     private var transitionID = 0
@@ -190,6 +191,8 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        focusRevealTimer?.invalidate()
+        focusRevealTimer = nil
         note.finishRenaming()
         note.finishEditing()
         saveFrame()
@@ -226,7 +229,9 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
             MainActor.assumeIsolated {
                 guard let self, let deadline = self.frameSaveDeadline else { return }
                 let remaining = deadline.timeIntervalSinceNow
-                if remaining > 0 {
+                if NSEvent.pressedMouseButtons & 1 != 0 {
+                    self.scheduleFrameSave(after: Self.frameSaveDelay)
+                } else if remaining > 0 {
                     self.scheduleFrameSave(after: remaining)
                 } else {
                     self.saveFrame()
@@ -245,14 +250,39 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
 
     private func setFocused(_ focused: Bool) {
         guard presentation.isFocused != focused else { return }
+        focusRevealTimer?.invalidate()
+        focusRevealTimer = nil
         if presentation.isCollapsed || isPresentingInitialWindow {
             presentation.isFocused = focused
             if isPresentingInitialWindow {
                 setWindowLayout(layout(showsEdges: focused, showsTasks: true))
                 presentation.showsEdges = focused
             }
+        } else if NSEvent.pressedMouseButtons & 1 != 0 {
+            // A pointer gesture can change focus while AppKit is moving the window.
+            // Keep its hit bounds and backing surface steady until that gesture ends.
+            presentation.isFocused = focused
+            revealFocusAfterMouseUp()
         } else {
             transition(showsEdges: focused, showsTasks: true, focused: focused)
+        }
+    }
+
+    private func revealFocusAfterMouseUp() {
+        focusRevealTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
+            let isWaiting = MainActor.assumeIsolated {
+                guard let self else { return false }
+                guard NSEvent.pressedMouseButtons & 1 == 0 else { return true }
+                self.focusRevealTimer = nil
+                if !self.presentation.isCollapsed {
+                    let focused = self.presentation.isFocused
+                    if self.presentation.showsEdges != focused || self.isTransitioning {
+                        self.transition(showsEdges: focused, showsTasks: true)
+                    }
+                }
+                return false
+            }
+            if !isWaiting { timer.invalidate() }
         }
     }
 

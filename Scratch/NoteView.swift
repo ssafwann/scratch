@@ -118,12 +118,14 @@ private struct NoteContent: View, Animatable {
                 : max(0, geometry.size.height - collapsedTop - NotePresentation.collapsedHeight)
             let inset = presentation.showsTasks ? panelInset : NotePresentation.collapsedInset
             let outline = NoteOutline(top: hiddenTop, bottom: hiddenBottom, padding: inset)
+            let taskHeight = max(0, geometry.size.height - topSpace - NotePresentation.headerHeight + 1 - layout.bottom)
 
-            // AppKit reserves the slots once. Reveal them with the outline and opacity
-            // so the controls and scroll view do not need an animated layout.
+            // Clip only the strips being revealed. The checklist keeps a static clip
+            // during focus changes instead of sharing the animated window outline.
             VStack(spacing: 0) {
                 VStack(spacing: 0) {
                     toolbarSlot(height: topSpace)
+                        .clipShape(NoteEdgeClip(top: hiddenTop + inset))
                     header
                 }
                 .background {
@@ -137,12 +139,13 @@ private struct NoteContent: View, Animatable {
                         if transaction[NoteRevealTransitionKey.self] { transaction.animation = nil }
                     }
                     .frame(height: layout.isCompact ? 0 : nil, alignment: .top)
-                    .clipped()
+                    .clipShape(NoteEdgeClip(bottom: presentation.showsTasks ? 0 : taskHeight,
+                                            minimumBottom: presentation.showsEdges ? 0 : inset))
                     .padding(.top, layout.isCompact ? 0 : -1)
                 footerSlot(height: layout.bottom)
+                    .clipShape(NoteEdgeClip(bottom: hiddenBottom + inset))
             }
-            .background(palette.paper)
-            .clipShape(outline)
+            .background { outline.fill(palette.paper) }
             .overlay {
                 outline
                     .strokeBorder(palette.accent.opacity(0.22), lineWidth: borderWidth)
@@ -212,7 +215,6 @@ private struct NoteContent: View, Animatable {
                     .allowsHitTesting(controlsInteractive)
                     .accessibilityHidden(!controlsInteractive)
             }
-            .clipped()
     }
 
     private func footerSlot(height: CGFloat) -> some View {
@@ -226,7 +228,6 @@ private struct NoteContent: View, Animatable {
                         separator.padding(.horizontal, NotePresentation.contentPadding)
                     }
                     .frame(height: height, alignment: .top)
-                    .clipped()
                     .opacity(presentation.showsEdges ? 1 : 0)
                     .allowsHitTesting(controlsInteractive)
                     .accessibilityHidden(!controlsInteractive)
@@ -256,6 +257,7 @@ private struct NoteContent: View, Animatable {
                 .accessibilityAction(.default, toggleCollapse)
             } else {
                 ListTabs(note: note, palette: palette, isFocused: presentation.isFocused,
+                         showsTabs: presentation.showsEdges,
                          countPill: remainingPill, toggleCollapse: toggleCollapse)
             }
         }
@@ -344,6 +346,22 @@ private struct NoteOutline: InsettableShape {
         var outline = self
         outline.strokeInset += amount
         return outline
+    }
+}
+
+private struct NoteEdgeClip: Shape {
+    var top: CGFloat = 0
+    var bottom: CGFloat = 0
+    var minimumBottom: CGFloat = 0
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { .init(top, bottom) }
+        set { (top, bottom) = (newValue.first, newValue.second) }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        Path(CGRect(x: rect.minX, y: rect.minY + top, width: rect.width,
+                    height: max(0, rect.height - top - max(bottom, minimumBottom))))
     }
 }
 
