@@ -349,7 +349,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         if let frameSaveTimer {
             frameSaveTimer.fireDate = Date(timeIntervalSinceNow: Self.frameSaveDelay)
         } else {
-            frameSaveTimer = Timer.scheduledTimer(withTimeInterval: Self.frameSaveDelay, repeats: false) { [weak self] _ in
+            let timer = Timer.scheduledTimer(withTimeInterval: Self.frameSaveDelay, repeats: false) { [weak self] _ in
                 MainActor.assumeIsolated {
                     guard let self else { return }
                     self.frameSaveTimer = nil
@@ -360,6 +360,8 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
                     }
                 }
             }
+            timer.tolerance = 0.05
+            frameSaveTimer = timer
         }
     }
 
@@ -476,7 +478,10 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         frameSaveTimer?.invalidate()
         frameSaveTimer = nil
         guard !isUpdatingFrame, let window else { return }
-        defaults.set(NSStringFromRect(noteFrame(in: window.frame)), forKey: Self.frameKey)
+        let savedFrame = NSStringFromRect(noteFrame(in: window.frame))
+        if defaults.string(forKey: Self.frameKey) != savedFrame {
+            defaults.set(savedFrame, forKey: Self.frameKey)
+        }
     }
 
     private func setFocused(_ focused: Bool) {
