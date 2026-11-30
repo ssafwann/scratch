@@ -24,6 +24,7 @@ final class NotePresentation: ObservableObject {
     @Published var showsEdges = false
     @Published var showsTasks = true
     @Published var isCollapsed = false
+    @Published var showsChecklistOptions = false
 
     @Published var isFocused = false
     @Published var isPinned: Bool
@@ -47,17 +48,18 @@ struct NoteView: View {
 
     @Environment(\.colorScheme) private var systemColorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage("noteAppearance") private var appearance = NoteAppearance.system
+    @AppStorage("noteAppearance") private var appearanceOverride: NoteAppearance?
     @State private var themeListID: Int64?
 
     var body: some View {
+        let appearance = appearanceOverride ?? .system
         let colorScheme = appearance.colorScheme ?? systemColorScheme
         let isDark = colorScheme == .dark
         NoteContent(presentation: presentation, note: note, togglePin: togglePin, close: close,
                     toggleCollapse: toggleCollapse, resizeFooter: resizeFooter, isDark: isDark,
                     toggleAppearance: {
                         themeListID = note.list.id
-                        appearance = isDark ? .light : .dark
+                        appearanceOverride = appearance.overrideAfterToggle(systemColorScheme: systemColorScheme)
                     },
                     themeListID: themeListID, darkness: isDark ? 1 : 0)
             .transaction(value: colorScheme) { transaction in
@@ -150,6 +152,16 @@ private struct NoteContent: View, Animatable {
                     .allowsHitTesting(false)
             }
         }
+        .overlay(alignment: .topLeading) {
+            FloatingTaskPreview(drag: drag, note: note, palette: palette)
+        }
+        .overlayPreferenceValue(ChecklistOptionsAnchor.self) { anchor in
+            if let anchor, controlsInteractive, presentation.showsChecklistOptions {
+                ChecklistOptionsOverlay(anchor: anchor, note: note, palette: palette) {
+                    presentation.showsChecklistOptions = false
+                }
+            }
+        }
         .transaction { transaction in
             // The palette already contains this frame's colors. Draw them directly.
             if transaction[PaletteTransitionKey.self] { transaction.animation = nil }
@@ -158,7 +170,13 @@ private struct NoteContent: View, Animatable {
         .coordinateSpace(name: TaskDrag.coordinateSpace)
         .ignoresSafeArea(.container, edges: .top)
         .environment(drag)
-        .onChange(of: note.list.id) { _, _ in drag.cancel() }
+        .onChange(of: note.list.id) { _, _ in
+            drag.cancel()
+            presentation.showsChecklistOptions = false
+        }
+        .onChange(of: controlsInteractive) { _, interactive in
+            if !interactive { presentation.showsChecklistOptions = false }
+        }
         .onChange(of: note.taskIDs) { _, ids in drag.removeStaleFrames(keeping: Set(ids)) }
         .onChange(of: presentation.isFocused) { _, focused in
             if !focused { drag.cancel() }
@@ -178,12 +196,19 @@ private struct NoteContent: View, Animatable {
             // Keep the gap after the final row inside the scrollable content.
             .padding(.bottom, 12.5 + (presentation.showsEdges ? 0 : panelInset))
             .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .topLeading) {
+                TaskDropPlaceholder(drag: drag, note: note, palette: palette)
+            }
+            .coordinateSpace(name: TaskDrag.layoutSpace)
+            .onGeometryChange(for: CGPoint.self) { $0.frame(in: .named(TaskDrag.coordinateSpace)).origin } action: {
+                drag.setLayoutOrigin($0, note: note)
+            }
+            .padding(.bottom, -(drag.lift?.collapsedHeight ?? 0))
         }
         .id(note.list.id)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TaskDrag.coordinateSpace)) } action: {
             drag.viewport = $0
         }
-        .overlay { TaskDropMarker(drag: drag, accent: palette.accent) }
         .padding(.top, 8 + separatorHeight)
         .overlay(alignment: .top) {
             separator
@@ -205,7 +230,9 @@ private struct NoteContent: View, Animatable {
             .overlay(alignment: .bottom) {
                 NoteToolbar(note: note, palette: palette, isDark: isDark,
                             isPinned: presentation.isPinned,
+                            showsChecklistOptions: presentation.showsChecklistOptions,
                             toggleAppearance: toggleAppearance,
+                            toggleChecklistOptions: { presentation.showsChecklistOptions.toggle() },
                             toggleCollapse: toggleCollapse, togglePin: togglePin, close: close,
                             reportDragFrame: { presentation.toolbarDragFrame = $0 })
                     .frame(height: NotePresentation.toolbarRowHeight)
@@ -267,13 +294,7 @@ private struct NoteContent: View, Animatable {
 
     private var remainingPill: some View {
         let remaining = note.uncompletedCount
-        return Text(remaining, format: .number)
-            .font(.system(size: 11, weight: .medium).monospacedDigit())
-            .foregroundStyle(palette.accent)
-            .padding(.horizontal, 6)
-            .frame(minWidth: 20, minHeight: 16)
-            .background(palette.accent.opacity(0.18), in: Capsule())
-            .fixedSize()
+        return NoteCountBadge(title: Text(remaining, format: .number), palette: palette)
             .accessibilityLabel("\(remaining) uncompleted tasks")
     }
 
@@ -281,6 +302,7 @@ private struct NoteContent: View, Animatable {
         let actionHeight: CGFloat = 24
         let bottomInset = panelInset + borderWidth
         let verticalPadding = (NotePresentation.footerHeight - separatorHeight - actionHeight - bottomInset) / 2
+        let opticalOffset: CGFloat = 1
         let listID = note.list.id
         let draft = Binding(get: { drafts[listID, default: ""] }, set: { drafts[listID] = $0 })
         let hasDraft = !draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -301,11 +323,13 @@ private struct NoteContent: View, Animatable {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Add task")
                 TaskTextField(placeholder: "Add task…", text: draft, palette: palette, isEnabled: controlsInteractive,
-                              focusRequest: footerFocusRequest, submit: submit)
+                              focusRequest: footerFocusRequest, drawsPlaceholderInEditor: true, submit: submit)
                     .padding(.top, (actionHeight - TaskTextField.minimumMultilineHeight) / 2)
+                    // Keep the former prompt baseline when using the editor's glyph layout.
+                    .offset(y: 1)
             }
-            .padding(.vertical, verticalPadding)
-            .padding(.bottom, bottomInset)
+            .padding(.top, verticalPadding + opticalOffset)
+            .padding(.bottom, verticalPadding + bottomInset - opticalOffset)
             if let error = note.errorMessage {
                 Text(error)
                     .font(.caption)
@@ -375,23 +399,18 @@ private struct NoteSeparator: View {
     }
 }
 
-private struct TaskDropMarker: View {
-    let drag: TaskDrag
-    let accent: Color
+struct NoteCountBadge: View {
+    let title: Text
+    let palette: NotePalette
 
     var body: some View {
-        let frame = drag.indicatorFrame
-        GeometryReader { _ in
-            if let frame {
-                Capsule()
-                    .fill(accent)
-                    .frame(width: frame.width, height: frame.height)
-                    .offset(x: frame.minX, y: frame.minY)
-            }
-        }
-        .clipped()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        title
+            .font(.system(size: 11, weight: .medium).monospacedDigit())
+            .foregroundStyle(palette.accent)
+            .padding(.horizontal, 6)
+            .frame(minWidth: 20, minHeight: 16)
+            .background(palette.accent.opacity(0.18), in: Capsule())
+            .fixedSize()
     }
 }
 
@@ -404,6 +423,12 @@ enum NoteAppearance: String {
         case .light: .light
         case .dark: .dark
         }
+    }
+
+    func overrideAfterToggle(systemColorScheme: ColorScheme) -> NoteAppearance? {
+        let displayedScheme = colorScheme ?? systemColorScheme
+        let selected: NoteAppearance = displayedScheme == .dark ? .light : .dark
+        return selected.colorScheme == systemColorScheme ? nil : selected
     }
 
     static func ease(duration: Double) -> Animation {

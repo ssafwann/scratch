@@ -13,16 +13,17 @@ struct TaskTextField: View {
     var isEnabled = true
     var focusRequest = 0
     var cancel: (() -> Void)?
+    var drawsPlaceholderInEditor = false
     let submit: () -> Void
 
     var body: some View {
         Editor(text: $text, palette: palette, label: placeholder, autofocus: autofocus, singleLine: singleLine, fontSize: fontSize,
                isEnabled: isEnabled, focusRequest: focusRequest,
-               cancel: cancel, submit: submit)
+               cancel: cancel, drawsPlaceholderInEditor: drawsPlaceholderInEditor, submit: submit)
             // Give AppKit room to draw the caret at the edges without shifting the text.
             .padding(.horizontal, -Editor.caretInset)
             .overlay(alignment: .topLeading) {
-                if text.isEmpty {
+                if !drawsPlaceholderInEditor, text.isEmpty {
                     Text(placeholder)
                         .font(.system(size: fontSize, weight: singleLine ? .semibold : .regular))
                         .foregroundStyle(palette.composerTint)
@@ -46,6 +47,7 @@ private struct Editor: NSViewRepresentable {
     let isEnabled: Bool
     let focusRequest: Int
     let cancel: (() -> Void)?
+    let drawsPlaceholderInEditor: Bool
     let submit: () -> Void
 
     private var font: NSFont { .systemFont(ofSize: fontSize, weight: singleLine ? .semibold : .regular) }
@@ -89,9 +91,15 @@ private struct Editor: NSViewRepresentable {
         editor.isSelectable = isEnabled
         editor.textColor = NSColor(palette.ink)
         editor.insertionPointColor = NSColor(palette.accent)
+        if drawsPlaceholderInEditor {
+            editor.placeholder = NSAttributedString(string: label, attributes: [
+                .font: font, .foregroundColor: NSColor(palette.composerTint)
+            ])
+        }
         if editor.string != text {
             editor.string = text
         }
+        editor.updatePlaceholderVisibility()
         if context.coordinator.focusRequest != focusRequest {
             context.coordinator.focusRequest = focusRequest
             editor.requestFocus()
@@ -140,6 +148,33 @@ private final class TaskEditor: NSTextView {
     var singleLine = false
     var submit: (() -> Void)?
     var cancel: (() -> Void)?
+    var placeholder: NSAttributedString? {
+        didSet {
+            if showsPlaceholder, oldValue != placeholder { needsDisplay = true }
+        }
+    }
+    private var showsPlaceholder = false
+
+    func updatePlaceholderVisibility() {
+        let visible = placeholder != nil && string.isEmpty
+        guard showsPlaceholder != visible else { return }
+        showsPlaceholder = visible
+        needsDisplay = true
+    }
+
+    override func didChangeText() {
+        updatePlaceholderVisibility()
+        super.didChangeText()
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard showsPlaceholder, let placeholder, let textContainer else { return }
+        // Use the editor's font and text origin so focus does not move the prompt.
+        let rect = NSRect(origin: textContainerOrigin,
+                          size: NSSize(width: textContainer.containerSize.width, height: bounds.height))
+        placeholder.draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading])
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()

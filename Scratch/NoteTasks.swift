@@ -26,10 +26,7 @@ final class NoteTasks {
     var editedText = ""
     private(set) var errorMessage: String?
     private var completedOptions: [String: Int]
-    private var checklist: Checklist {
-        didSet { checklistRevision &+= 1 }
-    }
-    @ObservationIgnored private(set) var checklistRevision = 0
+    private var checklist: Checklist
 
     private let store: TaskStore
     private let defaults: UserDefaults
@@ -111,6 +108,11 @@ final class NoteTasks {
             self.groups = groups
             self.uncompletedCount = uncompletedCount
         }
+    }
+
+    func subtaskCount(for parentID: Int64) -> Int {
+        guard let index = tasks.firstIndex(where: { $0.id == parentID }) else { return 0 }
+        return tasks.dropFirst(index + 1).prefix { $0.indentLevel == 1 }.count
     }
 
     func moveTask(_ id: Int64, to destination: TaskDropPosition) {

@@ -8,7 +8,9 @@ struct NoteToolbar: View {
     let palette: NotePalette
     let isDark: Bool
     let isPinned: Bool
+    let showsChecklistOptions: Bool
     let toggleAppearance: () -> Void
+    let toggleChecklistOptions: () -> Void
     let toggleCollapse: () -> Void
     let togglePin: () -> Void
     let close: () -> Void
@@ -19,7 +21,7 @@ struct NoteToolbar: View {
     var body: some View {
         HStack(spacing: 6) {
             themeButton
-            completedMenu
+            checklistOptionsButton
             if note.hasCompletedTasks {
                 button("wand-sparkles", label: "Clear completed tasks", opacity: 0.75, action: note.clearCompleted)
             }
@@ -62,41 +64,17 @@ struct NoteToolbar: View {
             }
     }
 
-    private var completedMenu: some View {
-        Menu {
-            Toggle("Hide completed", isOn: completedBinding(.hide))
-            Toggle("Move completed to bottom", isOn: completedBinding(.moveToBottom))
-        } label: {
-            Image(nsImage: filterIcon)
+    private var checklistOptionsButton: some View {
+        Button(action: toggleChecklistOptions) {
+            Image(systemName: "line.horizontal.3.decrease.circle")
+                .font(.system(size: Self.iconSize, weight: .medium))
+                .foregroundStyle(palette.accent)
         }
-        .menuStyle(.button)
-        .menuIndicator(.hidden)
         .buttonStyle(ToolbarButtonStyle())
-        .fixedSize()
         .accessibilityLabel("Completed tasks")
+        .accessibilityValue(showsChecklistOptions ? "Expanded" : "Collapsed")
         .help("Completed tasks")
-    }
-
-    private var filterIcon: NSImage {
-        let tint = NSColor(palette.accent)
-        let size = Self.iconSize
-        let configuration = NSImage.SymbolConfiguration(pointSize: size, weight: .medium)
-        return NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
-            guard let source = NSImage(systemSymbolName: "line.horizontal.3.decrease.circle",
-                                       accessibilityDescription: nil)?.withSymbolConfiguration(configuration)
-            else { return false }
-            source.draw(in: rect)
-            tint.setFill()
-            rect.fill(using: .sourceAtop)
-            return true
-        }
-    }
-
-    private func completedBinding(_ option: NoteTasks.CompletedOption) -> Binding<Bool> {
-        Binding(
-            get: { note.completedOption(option) },
-            set: { note.setCompletedOption(option, enabled: $0) }
-        )
+        .anchorPreference(key: ChecklistOptionsAnchor.self, value: .bounds) { $0 }
     }
 
     private func toolbarIcon(_ name: String, size: CGFloat = Self.iconSize, opacity: Double = 1) -> some View {
