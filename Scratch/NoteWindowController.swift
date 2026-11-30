@@ -27,7 +27,7 @@ final class NotePanel: NSPanel {
     var onFocusClick: (() -> Void)?
     private var pointerDrag: PointerDrag?
     private var dragDisplayLink: CADisplayLink?
-    private var pendingDragOrigin: NSPoint?
+    private var pendingDragMove: DragMove?
     private var dismissAfterClick: (() -> Void)?
     private var shouldFocusOnMouseUp = false
 
@@ -95,16 +95,26 @@ final class NotePanel: NSPanel {
     func cancelPointerDrag() {
         dragDisplayLink?.invalidate()
         dragDisplayLink = nil
-        pendingDragOrigin = nil
+        pendingDragMove = nil
         pointerDrag = nil
     }
 
     private func updateDragOrigin(with event: NSEvent) {
         guard var drag = pointerDrag, let origin = drag.targetOrigin(at: desktopLocation(of: event)) else { return }
         pointerDrag = drag
-        pendingDragOrigin = origin
+        let currentFrame = frame
+        let targetFrame = NSRect(origin: origin, size: currentFrame.size)
+        let destination = drag.screens.count > 1 ? dominantScreen(for: targetFrame, among: drag.screens) : nil
+        let crossesDisplays = drag.screens.count > 1 && dominantScreen(for: currentFrame, among: drag.screens) !== destination
+        pendingDragMove = DragMove(origin: origin, destination: destination, crossesDisplays: crossesDisplays)
+
         if dragDisplayLink == nil {
             startDragUpdates(on: screen ?? drag.screens.first)
+        }
+        if event.type == .leftMouseDragged, crossesDisplays, let dragDisplayLink {
+            // Give AppKit the display change as soon as the note crosses.
+            // Waiting for the old display's next refresh adds to the handoff cost.
+            placeDraggedWindow(dragDisplayLink)
         }
     }
 
@@ -119,23 +129,20 @@ final class NotePanel: NSPanel {
 
     @objc private func placeDraggedWindow(_ link: CADisplayLink? = nil) {
         if let link, link !== dragDisplayLink { return }
-        guard let origin = pendingDragOrigin else { return }
-        pendingDragOrigin = nil
-        guard frame.origin != origin else { return }
+        guard let move = pendingDragMove else { return }
+        pendingDragMove = nil
+        guard frame.origin != move.origin else { return }
         isAdjustingNoteFrame = true
         defer { isAdjustingNoteFrame = false }
-        let target = NSRect(origin: origin, size: frame.size)
-        let screens = pointerDrag?.screens ?? []
-        let destination = screens.count > 1 ? dominantScreen(for: target, among: screens) : nil
-        if screens.count > 1, dominantScreen(for: frame, among: screens) !== destination {
+        if move.crossesDisplays {
             // Let AppKit update the full frame at the display handoff, where a
             // position-only move can leave the note looking translucent.
-            setFrame(target, display: false, animate: false)
+            setFrame(NSRect(origin: move.origin, size: frame.size), display: false, animate: false)
             // Each display has its own refresh phase. Move with the display
             // showing the note, even when the two nominal refresh rates match.
-            if link != nil, let destination { startDragUpdates(on: destination) }
+            if link != nil, let destination = move.destination { startDragUpdates(on: destination) }
         } else {
-            setFrameOrigin(origin)
+            setFrameOrigin(move.origin)
         }
     }
 
@@ -170,6 +177,12 @@ final class NotePanel: NSPanel {
         // Edge reveals extend an already positioned note around its fixed title.
         isAdjustingNoteFrame ? frameRect : super.constrainFrameRect(frameRect, to: screen)
     }
+}
+
+private struct DragMove {
+    let origin: NSPoint
+    let destination: NSScreen?
+    let crossesDisplays: Bool
 }
 
 private struct PointerDrag {
