@@ -27,7 +27,10 @@ final class NoteTasks {
     var editedText = ""
     private(set) var errorMessage: String?
     private var completedOptions: [String: Int]
-    private var checklist: Checklist
+    private var checklist: Checklist {
+        didSet { checklistRevision &+= 1 }
+    }
+    @ObservationIgnored private(set) var checklistRevision = 0
 
     private let store: TaskStore
     private let defaults: UserDefaults
