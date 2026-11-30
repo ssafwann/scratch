@@ -26,6 +26,14 @@ final class TaskDrag {
     @ObservationIgnored var rowFrames: [Int64: CGRect] = [:]
     @ObservationIgnored var tabFrames: [Int64: CGRect] = [:]
     @ObservationIgnored var viewport = CGRect.zero
+    @ObservationIgnored var taskEditorFrame: (id: Int64, rect: CGRect)?
+    @ObservationIgnored var subtaskComposerFrame: (id: Int64, rect: CGRect)?
+
+    func containsEditingPoint(_ point: CGPoint, for id: Int64) -> Bool {
+        guard viewport.contains(point) else { return false }
+        return (taskEditorFrame?.id == id && taskEditorFrame?.rect.contains(point) == true)
+            || (subtaskComposerFrame?.id == id && subtaskComposerFrame?.rect.contains(point) == true)
+    }
 
     func update(task: NoteTask, at point: CGPoint, note: NoteTasks) {
         if taskID == nil {

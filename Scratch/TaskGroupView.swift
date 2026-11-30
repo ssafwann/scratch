@@ -21,6 +21,9 @@ struct TaskGroupView: View {
                 AddSubtaskRow(palette: palette) { text in
                     note.add(text, parentID: group.id)
                 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TaskDrag.coordinateSpace)) } action: {
+                    drag.subtaskComposerFrame = (group.id, $0)
+                }
             }
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TaskDrag.coordinateSpace)) } action: {

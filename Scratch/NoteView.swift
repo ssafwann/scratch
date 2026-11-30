@@ -28,6 +28,8 @@ final class NotePresentation: ObservableObject {
     @Published var isFocused = false
     @Published var isPinned: Bool
 
+    let taskDrag = TaskDrag()
+
     init(isPinned: Bool) {
         self.isPinned = isPinned
     }
@@ -86,9 +88,10 @@ private struct NoteContent: View, Animatable {
         set { darkness = newValue }
     }
 
-    @State private var drag = TaskDrag()
     @State private var drafts: [Int64: String] = [:]
     @State private var footerFocusRequest = 0
+
+    private var drag: TaskDrag { presentation.taskDrag }
 
     private let noteShape = RoundedRectangle(cornerRadius: 11)
     private let borderWidth: CGFloat = 1
@@ -151,8 +154,9 @@ private struct NoteContent: View, Animatable {
             // The palette already contains this frame's colors. Draw them directly.
             if transaction[PaletteTransitionKey.self] { transaction.animation = nil }
         }
-        .ignoresSafeArea(.container, edges: .top)
+        // Measure from the full window origin so AppKit clicks line up with SwiftUI frames.
         .coordinateSpace(name: TaskDrag.coordinateSpace)
+        .ignoresSafeArea(.container, edges: .top)
         .environment(drag)
         .onChange(of: note.list.id) { _, _ in drag.cancel() }
         .onChange(of: note.tasks.map(\.id)) { _, ids in drag.removeStaleFrames(keeping: Set(ids)) }
