@@ -12,6 +12,7 @@ struct NoteToolbar: View {
     let toggleCollapse: () -> Void
     let togglePin: () -> Void
     let close: () -> Void
+    let reportDragFrame: (CGRect) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -23,6 +24,9 @@ struct NoteToolbar: View {
                 button("wand-sparkles", label: "Clear completed tasks", opacity: 0.75, action: note.clearCompleted)
             }
             Spacer()
+                .frame(height: 24)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TaskDrag.coordinateSpace)) }
+                    action: { reportDragFrame($0) }
             button("chevron-up", label: "Collapse Note", action: toggleCollapse)
             button(isPinned ? "pin-filled" : "pin", label: isPinned ? "Unpin Note" : "Pin Note",
                    size: 15, action: togglePin)

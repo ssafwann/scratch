@@ -10,6 +10,7 @@ struct ListTabs<CountPill: View>: View {
     let isFocused: Bool
     let countPill: CountPill
     let toggleCollapse: () -> Void
+    let reportTitleFrame: (CGRect) -> Void
 
     @State private var hoveredIndex: Int?
     @Environment(TaskDrag.self) private var drag
@@ -29,6 +30,8 @@ struct ListTabs<CountPill: View>: View {
                 .foregroundStyle(palette.ink)
                 .lineLimit(1)
                 .truncationMode(.tail)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TaskDrag.coordinateSpace)) }
+                    action: { reportTitleFrame($0) }
                 .frame(maxWidth: .infinity, alignment: .leading)
             ZStack(alignment: .trailing) {
                 dots
