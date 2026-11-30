@@ -25,6 +25,7 @@ final class NotePanel: NSPanel {
     var onBeginWindowDrag: (((() -> Void)?) -> Void)?
     var onEndPointerDrag: ((Bool) -> Void)?
     var onFocusClick: (() -> Void)?
+    var onEscape: (() -> Bool)?
     private var pointerDrag: PointerDrag?
     private var dragDisplayLink: CADisplayLink?
     private var pendingDragMove: DragMove?
@@ -33,6 +34,8 @@ final class NotePanel: NSPanel {
 
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
+        case .keyDown where event.charactersIgnoringModifiers == "\u{1B}":
+            if onEscape?() == true { return }
         case .leftMouseDown:
             shouldFocusOnMouseUp = false
             if let previous = pointerDrag {
@@ -268,6 +271,11 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         }
         panel.onEndPointerDrag = { [weak self] moved in self?.finishWindowDrag(moved: moved) }
         panel.onFocusClick = { [weak self] in self?.setFocused(true) }
+        panel.onEscape = { [weak self] in
+            guard let self, self.presentation.showsChecklistOptions else { return false }
+            self.presentation.showsChecklistOptions = false
+            return true
+        }
         panel.contentMinSize = Self.minimumSize
         panel.minSize = Self.minimumSize
         restoreFrame(of: panel)
@@ -407,7 +415,8 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func taskEditDismissal(at windowPoint: NSPoint) -> (() -> Void)? {
-        guard let id = note.editingTaskID, let view = window?.contentView else { return nil }
+        guard !presentation.showsChecklistOptions,
+              let id = note.editingTaskID, let view = window?.contentView else { return nil }
         let point = view.convert(windowPoint, from: nil)
         let viewPoint = CGPoint(x: point.x, y: view.isFlipped ? point.y : view.bounds.height - point.y)
         guard !presentation.taskDrag.containsEditingPoint(viewPoint, for: id) else { return nil }
@@ -418,7 +427,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func dragRegion(at windowPoint: NSPoint) -> WindowDragRegion? {
-        guard let view = window?.contentView else { return nil }
+        guard !presentation.showsChecklistOptions, let view = window?.contentView else { return nil }
         let converted = view.convert(windowPoint, from: nil)
         let point = CGPoint(x: converted.x, y: view.isFlipped ? converted.y : view.bounds.height - converted.y)
         let margin: CGFloat = 6

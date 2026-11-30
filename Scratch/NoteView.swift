@@ -24,6 +24,7 @@ final class NotePresentation: ObservableObject {
     @Published var showsEdges = false
     @Published var showsTasks = true
     @Published var isCollapsed = false
+    @Published var showsChecklistOptions = false
 
     @Published var isFocused = false
     @Published var isPinned: Bool
@@ -151,6 +152,13 @@ private struct NoteContent: View, Animatable {
                     .allowsHitTesting(false)
             }
         }
+        .overlayPreferenceValue(ChecklistOptionsAnchor.self) { anchor in
+            if let anchor, controlsInteractive, presentation.showsChecklistOptions {
+                ChecklistOptionsOverlay(anchor: anchor, note: note, palette: palette) {
+                    presentation.showsChecklistOptions = false
+                }
+            }
+        }
         .transaction { transaction in
             // The palette already contains this frame's colors. Draw them directly.
             if transaction[PaletteTransitionKey.self] { transaction.animation = nil }
@@ -159,7 +167,13 @@ private struct NoteContent: View, Animatable {
         .coordinateSpace(name: TaskDrag.coordinateSpace)
         .ignoresSafeArea(.container, edges: .top)
         .environment(drag)
-        .onChange(of: note.list.id) { _, _ in drag.cancel() }
+        .onChange(of: note.list.id) { _, _ in
+            drag.cancel()
+            presentation.showsChecklistOptions = false
+        }
+        .onChange(of: controlsInteractive) { _, interactive in
+            if !interactive { presentation.showsChecklistOptions = false }
+        }
         .onChange(of: note.taskIDs) { _, ids in drag.removeStaleFrames(keeping: Set(ids)) }
         .onChange(of: presentation.isFocused) { _, focused in
             if !focused { drag.cancel() }
@@ -206,7 +220,9 @@ private struct NoteContent: View, Animatable {
             .overlay(alignment: .bottom) {
                 NoteToolbar(note: note, palette: palette, isDark: isDark,
                             isPinned: presentation.isPinned,
+                            showsChecklistOptions: presentation.showsChecklistOptions,
                             toggleAppearance: toggleAppearance,
+                            toggleChecklistOptions: { presentation.showsChecklistOptions.toggle() },
                             toggleCollapse: toggleCollapse, togglePin: togglePin, close: close,
                             reportDragFrame: { presentation.toolbarDragFrame = $0 })
                     .frame(height: NotePresentation.toolbarRowHeight)
