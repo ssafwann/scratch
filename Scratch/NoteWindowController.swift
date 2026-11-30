@@ -48,7 +48,7 @@ final class NotePanel: NSPanel {
                     onBackgroundDoubleClick?()
                 } else {
                     pointerDrag = PointerDrag(start: desktopLocation(of: event), origin: frame.origin,
-                                              screens: NSScreen.screens.map(\.frame))
+                                              screens: NSScreen.screens)
                     onBeginWindowDrag?(dismiss)
                 }
                 return
@@ -104,42 +104,50 @@ final class NotePanel: NSPanel {
         pointerDrag = drag
         pendingDragOrigin = origin
         if dragDisplayLink == nil {
-            // Keep one refresh source for the whole gesture, including while the
-            // window's backing scale changes at a display boundary.
-            let selector = #selector(placeDraggedWindow(_:))
-            let link = NSScreen.screens.first?.displayLink(target: self, selector: selector)
-                ?? displayLink(target: self, selector: selector)
-            link.add(to: .main, forMode: .common)
-            dragDisplayLink = link
+            startDragUpdates(on: screen ?? drag.screens.first)
         }
     }
 
+    private func startDragUpdates(on screen: NSScreen?) {
+        let selector = #selector(placeDraggedWindow(_:))
+        let link = screen?.displayLink(target: self, selector: selector)
+            ?? displayLink(target: self, selector: selector)
+        dragDisplayLink?.invalidate()
+        dragDisplayLink = link
+        link.add(to: .main, forMode: .common)
+    }
+
     @objc private func placeDraggedWindow(_ link: CADisplayLink? = nil) {
+        if let link, link !== dragDisplayLink { return }
         guard let origin = pendingDragOrigin else { return }
         pendingDragOrigin = nil
         guard frame.origin != origin else { return }
         isAdjustingNoteFrame = true
         defer { isAdjustingNoteFrame = false }
         let target = NSRect(origin: origin, size: frame.size)
-        if let screens = pointerDrag?.screens, screens.count > 1,
-           dominantScreen(for: frame, among: screens) != dominantScreen(for: target, among: screens) {
+        let screens = pointerDrag?.screens ?? []
+        let destination = screens.count > 1 ? dominantScreen(for: target, among: screens) : nil
+        if screens.count > 1, dominantScreen(for: frame, among: screens) !== destination {
             // Let AppKit update the full frame at the display handoff, where a
             // position-only move can leave the note looking translucent.
             setFrame(target, display: false, animate: false)
+            // Each display has its own refresh phase. Move with the display
+            // showing the note, even when the two nominal refresh rates match.
+            if link != nil, let destination { startDragUpdates(on: destination) }
         } else {
             setFrameOrigin(origin)
         }
     }
 
-    private func dominantScreen(for rect: NSRect, among screens: [NSRect]) -> Int? {
+    private func dominantScreen(for rect: NSRect, among screens: [NSScreen]) -> NSScreen? {
         var largestArea: CGFloat = 0
-        var result: Int?
-        for (index, screen) in screens.enumerated() {
-            let intersection = rect.intersection(screen)
+        var result: NSScreen?
+        for screen in screens {
+            let intersection = rect.intersection(screen.frame)
             let area = intersection.width * intersection.height
             if area > largestArea {
                 largestArea = area
-                result = index
+                result = screen
             }
         }
         return result
@@ -167,7 +175,7 @@ final class NotePanel: NSPanel {
 private struct PointerDrag {
     let start: CGPoint
     let origin: NSPoint
-    let screens: [NSRect]
+    let screens: [NSScreen]
     private(set) var didMove = false
 
     mutating func targetOrigin(at pointer: CGPoint) -> NSPoint? {
