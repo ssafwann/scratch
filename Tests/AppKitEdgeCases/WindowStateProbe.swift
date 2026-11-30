@@ -1,15 +1,9 @@
+import AppKit
+import ScratchData
 
 @MainActor
 enum EdgeWindowGeometry {
     static var header: CGRect?
-}
-
-extension NotePanel {
-    fileprivate var edgeDragIsIdle: Bool {
-        pointerDrag == nil && pendingDragMove == nil && dragDisplayLink == nil
-    }
-
-    fileprivate var edgeDragDidMove: Bool { pointerDrag?.didMove == true }
 }
 
 extension NoteWindowController {
@@ -24,8 +18,8 @@ extension NoteWindowController {
         func result(_ name: String, _ ok: Bool) {
             print("WINDOW \(ok ? "PASS" : "FAIL") \(name)")
             if !ok {
-                print("  frame=\(panel.frame) layout=\(presentation.windowLayout) header=\(String(describing: EdgeWindowGeometry.header))")
-                print("  focused=\(presentation.isFocused) collapsed=\(presentation.isCollapsed) edges=\(presentation.showsEdges) tasks=\(presentation.showsTasks) animating=\(isTransitioning) dragging=\(isMovingWindow) footer=\(footerHeight)")
+                print("  frame=\(panel.frame) layout=\(edgePresentation.windowLayout) header=\(String(describing: EdgeWindowGeometry.header))")
+                print("  focused=\(edgePresentation.isFocused) collapsed=\(edgePresentation.isCollapsed) edges=\(edgePresentation.showsEdges) tasks=\(edgePresentation.showsTasks) animating=\(edgeIsTransitioning) dragging=\(edgeIsMovingWindow) footer=\(edgeFooterHeight)")
             }
         }
         func until(_ condition: () -> Bool) async -> Bool {
@@ -41,7 +35,7 @@ extension NoteWindowController {
             let clock = ContinuousClock()
             let deadline = clock.now.advanced(by: .seconds(2))
             var held = true
-            while isTransitioning {
+            while edgeIsTransitioning {
                 guard clock.now < deadline else { return false }
                 held = held && sameFrame(panel.frame, frame)
                 try? await Task.sleep(for: .milliseconds(5))
@@ -64,7 +58,7 @@ extension NoteWindowController {
         }
 
         selectList(at: 5)
-        applyFocusImmediately(false)
+        edgeApplyFocusImmediately(false)
         let base = panel.frame
         let baseHeaderReady = await until {
             if let header = EdgeWindowGeometry.header {
@@ -74,103 +68,103 @@ extension NoteWindowController {
         }
         let anchor = headerY()
 
-        setFocused(true)
+        edgeSetFocused(true)
         let expanded = panel.frame
         result("reveal reserves native space before showing controls",
-               baseHeaderReady && isTransitioning && !presentation.showsEdges
+               baseHeaderReady && edgeIsTransitioning && !edgePresentation.showsEdges
                && expanded.height > base.height && near(expanded.minX, base.minX) && near(expanded.width, base.width))
-        let headerMovedWithFrame = await until { isTransitioning && presentation.showsEdges && anchored(anchor) }
+        let headerMovedWithFrame = await until { edgeIsTransitioning && edgePresentation.showsEdges && anchored(anchor) }
         result("revealing preserves the measured title anchor", headerMovedWithFrame)
-        _ = await until { !isTransitioning }
+        _ = await until { !edgeIsTransitioning }
 
-        setFocused(false)
-        let concealing = isTransitioning && !presentation.showsEdges && sameFrame(panel.frame, expanded)
+        edgeSetFocused(false)
+        let concealing = edgeIsTransitioning && !edgePresentation.showsEdges && sameFrame(panel.frame, expanded)
         let heldDuringConceal = await stationary(untilSettled: expanded)
         let concealedAnchor = await until { anchored(anchor) }
         result("conceal holds the native frame until completion and restores the note",
                concealing && heldDuringConceal && sameFrame(panel.frame, base) && concealedAnchor)
 
-        toggleCollapse()
-        let collapsing = isTransitioning && presentation.isCollapsed && !presentation.showsTasks
+        edgeToggleCollapse()
+        let collapsing = edgeIsTransitioning && edgePresentation.isCollapsed && !edgePresentation.showsTasks
             && !panel.isCompact && sameFrame(panel.frame, base)
         let heldDuringCollapse = await stationary(untilSettled: base)
         let compactAnchor = await until { anchored(anchor) }
-        saveFrame()
-        let savedFrame = defaults.string(forKey: Self.frameKey).map(NSRectFromString)
+        edgeSaveFrame()
+        let savedFrame = edgeSavedFrame
         result("collapse conceals the body before applying the compact frame and saves the expanded size",
-               collapsing && heldDuringCollapse && panel.isCompact && presentation.windowLayout.isCompact
+               collapsing && heldDuringCollapse && panel.isCompact && edgePresentation.windowLayout.isCompact
                && near(panel.frame.height, NotePresentation.collapsedHeight) && compactAnchor
                && savedFrame.map { sameFrame($0, base) } == true)
 
-        setFocused(true)
+        edgeSetFocused(true)
         let compact = panel.frame
-        let compactFocus = presentation.isFocused && !presentation.showsEdges && sameFrame(panel.frame, compact)
-        toggleCollapse()
-        let expanding = isTransitioning && !panel.isCompact && !presentation.showsTasks
+        let compactFocus = edgePresentation.isFocused && !edgePresentation.showsEdges && sameFrame(panel.frame, compact)
+        edgeToggleCollapse()
+        let expanding = edgeIsTransitioning && !panel.isCompact && !edgePresentation.showsTasks
             && panel.frame.height > compact.height
-        let expandedAgain = await until { !isTransitioning }
+        let expandedAgain = await until { !edgeIsTransitioning }
         let expandedAnchor = await until { anchored(anchor) }
         result("compact focus leaves the frame alone and expansion restores the focused note",
                compactFocus && expanding && expandedAgain && expandedAnchor
-               && presentation.showsEdges && presentation.showsTasks && sameFrame(panel.frame, expanded))
+               && edgePresentation.showsEdges && edgePresentation.showsTasks && sameFrame(panel.frame, expanded))
 
         // Reverse a transition while its deferred reveal is still queued.
-        setFocused(false)
-        _ = await until { !isTransitioning }
-        setFocused(true)
-        let revealWasQueued = isTransitioning && !presentation.showsEdges
+        edgeSetFocused(false)
+        _ = await until { !edgeIsTransitioning }
+        edgeSetFocused(true)
+        let revealWasQueued = edgeIsTransitioning && !edgePresentation.showsEdges
         applicationDidResignActive()
-        let queuedReversal = await until { !isTransitioning }
+        let queuedReversal = await until { !edgeIsTransitioning }
         // Reverse another one after SwiftUI has received its concealment transaction.
-        setFocused(true)
-        _ = await until { !isTransitioning }
-        setFocused(false)
+        edgeSetFocused(true)
+        _ = await until { !edgeIsTransitioning }
+        edgeSetFocused(false)
         try? await Task.sleep(for: .milliseconds(35))
-        let concealWasRunning = isTransitioning && !presentation.showsEdges && sameFrame(panel.frame, expanded)
-        setFocused(true)
-        let activeReversal = await until { !isTransitioning }
+        let concealWasRunning = edgeIsTransitioning && !edgePresentation.showsEdges && sameFrame(panel.frame, expanded)
+        edgeSetFocused(true)
+        let activeReversal = await until { !edgeIsTransitioning }
         try? await Task.sleep(for: .milliseconds(250))
         result("queued and active transition callbacks cannot overwrite newer intent",
                revealWasQueued && queuedReversal && concealWasRunning && activeReversal
-               && presentation.isFocused && presentation.showsEdges && sameFrame(panel.frame, expanded))
+               && edgePresentation.isFocused && edgePresentation.showsEdges && sameFrame(panel.frame, expanded))
 
-        toggleCollapse()
+        edgeToggleCollapse()
         try? await Task.sleep(for: .milliseconds(35))
-        let collapseWasRunning = isTransitioning && !presentation.showsTasks && !panel.isCompact
-        toggleCollapse()
-        let collapseReversal = await until { !isTransitioning }
+        let collapseWasRunning = edgeIsTransitioning && !edgePresentation.showsTasks && !panel.isCompact
+        edgeToggleCollapse()
+        let collapseReversal = await until { !edgeIsTransitioning }
         result("reversing a collapse keeps the expanded frame and title anchor",
-               collapseWasRunning && collapseReversal && !presentation.isCollapsed
-               && presentation.showsTasks && presentation.showsEdges && !panel.isCompact
+               collapseWasRunning && collapseReversal && !edgePresentation.isCollapsed
+               && edgePresentation.showsTasks && edgePresentation.showsEdges && !panel.isCompact
                && sameFrame(panel.frame, expanded) && anchored(anchor))
 
-        let footerKey = DraftKey(.newTask, note.list.id)
-        let singleLine = footerHeight
-        note.saveDraft("First row\nSecond row\nThird row\nFourth row", for: footerKey)
-        let measuredGrowth = await until { panel.frame.height > expanded.height && footerHeight > singleLine }
+        let footerKey = DraftKey(.newTask, edgeNote.list.id)
+        let singleLine = edgeFooterHeight
+        edgeNote.saveDraft("First row\nSecond row\nThird row\nFourth row", for: footerKey)
+        let measuredGrowth = await until { panel.frame.height > expanded.height && edgeFooterHeight > singleLine }
         result("live multiline geometry adds space below the title", measuredGrowth
                && near(panel.frame.maxY, expanded.maxY) && near(panel.frame.minX, expanded.minX) && anchored(anchor))
-        note.saveDraft(nil, for: footerKey)
+        edgeNote.saveDraft(nil, for: footerKey)
         let cleared = await until { sameFrame(panel.frame, expanded) }
 
         // Submit a measurement at an exact point in the reveal, independent of text layout scheduling.
-        setFocused(false)
-        _ = await until { !isTransitioning }
-        setFocused(true)
+        edgeSetFocused(false)
+        _ = await until { !edgeIsTransitioning }
+        edgeSetFocused(true)
         let reserved = panel.frame
         let measuredHeight = singleLine + 25
-        resizeFooter(to: singleLine + 12)
-        resizeFooter(to: measuredHeight)
-        let deferred = sameFrame(panel.frame, reserved) && isTransitioning
-        let resized = await until { !isTransitioning && near(presentation.windowLayout.bottom, measuredHeight) }
+        edgeResizeFooter(to: singleLine + 12)
+        edgeResizeFooter(to: measuredHeight)
+        let deferred = sameFrame(panel.frame, reserved) && edgeIsTransitioning
+        let resized = await until { !edgeIsTransitioning && near(edgePresentation.windowLayout.bottom, measuredHeight) }
         result("the latest footer measurement during reveal is applied at completion",
                cleared && deferred && resized && near(panel.frame.maxY, expanded.maxY)
                && near(panel.frame.height, expanded.height + 25))
-        resizeFooter(to: singleLine)
+        edgeResizeFooter(to: singleLine)
 
         NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
-        let becameKey = await until { panel.isKeyWindow && presentation.isFocused }
+        let becameKey = await until { panel.isKeyWindow && edgePresentation.isFocused }
         let secondary = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 120, height: 100),
                                  styleMask: [.titled], backing: .buffered, defer: false)
         secondary.isReleasedWhenClosed = false
@@ -178,50 +172,50 @@ extension NoteWindowController {
         let handedOff = await until {
             NSApp.isActive && secondary.isKeyWindow && NSApp.keyWindow === secondary && !panel.isKeyWindow
         }
-        let blurred = await until { !presentation.isFocused && !presentation.showsEdges && !isTransitioning }
+        let blurred = await until { !edgePresentation.isFocused && !edgePresentation.showsEdges && !edgeIsTransitioning }
         if !handedOff || !blurred {
             print("WINDOW-INFO app active=\(NSApp.isActive), secondary key=\(secondary.isKeyWindow), note key=\(panel.isKeyWindow)")
         }
         panel.makeKeyAndOrderFront(nil)
-        let returned = await until { panel.isKeyWindow && presentation.isFocused && !isTransitioning }
+        let returned = await until { panel.isKeyWindow && edgePresentation.isFocused && !edgeIsTransitioning }
         secondary.close()
         result("a native key-window handoff blurs and refocuses the note",
                becameKey && handedOff && blurred && returned
-               && presentation.showsEdges && sameFrame(panel.frame, expanded))
+               && edgePresentation.showsEdges && sameFrame(panel.frame, expanded))
 
-        applyFocusImmediately(false)
+        edgeApplyFocusImmediately(false)
         let beforeDrag = panel.frame
         let originalRegion = panel.dragRegion
         panel.dragRegion = { _ in .header }
         sendMouse(.leftMouseDown, x: 100)
         sendMouse(.leftMouseDragged, x: 102)
-        let belowThreshold = isMovingWindow && !panel.edgeDragDidMove && sameFrame(panel.frame, beforeDrag)
+        let belowThreshold = edgeIsMovingWindow && !panel.edgeDragDidMove && sameFrame(panel.frame, beforeDrag)
         applicationDidResignActive()
         result("interruption before the drag threshold clears the pointer without moving the note",
-               belowThreshold && !isMovingWindow && panel.edgeDragIsIdle && sameFrame(panel.frame, beforeDrag))
+               belowThreshold && !edgeIsMovingWindow && panel.edgeDragIsIdle && sameFrame(panel.frame, beforeDrag))
 
         sendMouse(.leftMouseDown, x: 100)
         sendMouse(.leftMouseDragged, x: 140)
-        let startedMoving = isMovingWindow && panel.edgeDragDidMove
+        let startedMoving = edgeIsMovingWindow && panel.edgeDragDidMove
         sendMouse(.leftMouseUp, x: 150)
         result("moving an unfocused note preserves size and does not reveal controls",
-               startedMoving && !isMovingWindow && panel.edgeDragIsIdle && !presentation.showsEdges
+               startedMoving && !edgeIsMovingWindow && panel.edgeDragIsIdle && !edgePresentation.showsEdges
                && near(panel.frame.width, beforeDrag.width) && near(panel.frame.height, beforeDrag.height)
                && !near(panel.frame.minX, beforeDrag.minX))
 
-        applyFocusImmediately(true)
+        edgeApplyFocusImmediately(true)
         let focusedAfterMove = panel.frame
         sendMouse(.leftMouseDown, x: 100)
         sendMouse(.leftMouseDragged, x: 140)
         let frameWhenMeasured = panel.frame
-        resizeFooter(to: measuredHeight)
-        let heldForDrag = sameFrame(panel.frame, frameWhenMeasured) && near(presentation.windowLayout.bottom, singleLine)
+        edgeResizeFooter(to: measuredHeight)
+        let heldForDrag = sameFrame(panel.frame, frameWhenMeasured) && near(edgePresentation.windowLayout.bottom, singleLine)
         sendMouse(.leftMouseUp, x: 150)
         result("drag release applies deferred footer space and releases the display link",
-               heldForDrag && !isMovingWindow && panel.edgeDragIsIdle
-               && near(presentation.windowLayout.bottom, measuredHeight)
+               heldForDrag && !edgeIsMovingWindow && panel.edgeDragIsIdle
+               && near(edgePresentation.windowLayout.bottom, measuredHeight)
                && near(panel.frame.height, focusedAfterMove.height + 25))
-        resizeFooter(to: singleLine)
+        edgeResizeFooter(to: singleLine)
         panel.dragRegion = originalRegion
     }
 }
