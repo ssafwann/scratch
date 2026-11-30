@@ -316,7 +316,8 @@ private struct NoteTaskFooter: View {
                             set: { note.saveDraft($0.isEmpty ? nil : $0, for: key) })
         let hasDraft = !draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let submit = {
-            guard note.finishRenaming(), note.finishEditing() else { return }
+            // AppKit can deliver an action before SwiftUI updates the field for the new tab.
+            guard note.list.id == key.targetID, note.finishRenaming(), note.finishEditing() else { return }
             _ = note.add(draft.wrappedValue)
         }
         return VStack(alignment: .leading, spacing: 0) {
