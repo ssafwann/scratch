@@ -13,7 +13,7 @@ struct TaskRow: View {
     }()
 
     let task: NoteTask
-    @ObservedObject var note: NoteTasks
+    let note: NoteTasks
     let palette: NotePalette
     let isFocused: Bool
     let hasCompletedSubtasks: Bool
@@ -51,6 +51,7 @@ struct TaskRow: View {
         HStack(alignment: .top, spacing: 0) {
             checkbox(label: String(rendered.characters))
             if isFocused, note.editingTaskID == task.id {
+                @Bindable var note = note
                 TaskTextField(placeholder: "Task text", text: $note.editedText, palette: palette,
                               autofocus: true, cancel: { note.cancelEditing() }) {
                     note.finishEditing()

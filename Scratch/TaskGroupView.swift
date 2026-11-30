@@ -5,7 +5,7 @@ private let rowVerticalPadding: CGFloat = 3
 
 struct TaskGroupView: View {
     let group: NoteTasks.TaskGroup
-    @ObservedObject var note: NoteTasks
+    let note: NoteTasks
     let palette: NotePalette
     let isFocused: Bool
 
@@ -27,18 +27,7 @@ struct TaskGroupView: View {
             }
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TaskDrag.coordinateSpace)) } action: {
-            drag.groupFrames[group.id] = $0
-        }
-        .overlay(alignment: .topLeading) {
-            if let indicator = drag.indicator, indicator.groupID == group.id {
-                Capsule()
-                    .fill(palette.accent)
-                    .frame(height: 2)
-                    .padding(.leading, indicator.indent)
-                    .offset(y: indicator.y - 1)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
+            drag.setGroupFrame($0, for: group.id)
         }
     }
 

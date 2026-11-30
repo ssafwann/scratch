@@ -2,7 +2,8 @@ import ScratchData
 import SwiftUI
 
 @MainActor
-final class NoteTasks: ObservableObject {
+@Observable
+final class NoteTasks {
     enum CompletedOption: Int {
         case hide = 1
         case moveToBottom = 2
@@ -18,32 +19,38 @@ final class NoteTasks: ObservableObject {
     private static let completedOptionsKey = "completedTaskOptions"
     private static let selectedListKey = "selectedListID"
 
-    @Published private(set) var lists: [TaskList]
-    @Published private(set) var activeIndex = 0
-    @Published private(set) var tasks: [NoteTask]
-    @Published private(set) var isRenaming = false
-    @Published var renamedTitle = ""
-    @Published private(set) var editingTaskID: Int64?
-    @Published var editedText = ""
-    @Published private(set) var errorMessage: String?
-    @Published private var completedOptions: [String: Int]
+    private(set) var lists: [TaskList]
+    private(set) var activeIndex: Int
+    private(set) var isRenaming = false
+    var renamedTitle = ""
+    private(set) var editingTaskID: Int64?
+    var editedText = ""
+    private(set) var errorMessage: String?
+    private var completedOptions: [String: Int]
+    private var checklist: Checklist
 
     private let store: TaskStore
     private let defaults: UserDefaults
     var list: TaskList { lists[activeIndex] }
-    var hasCompletedTasks: Bool { tasks.contains(where: \.isCompleted) }
+    var tasks: [NoteTask] { checklist.tasks }
+    var taskIDs: [Int64] { checklist.ids }
+    var visibleGroups: [TaskGroup] { checklist.groups }
+    var uncompletedCount: Int { checklist.uncompletedCount }
+    var hasCompletedTasks: Bool { checklist.uncompletedCount != checklist.tasks.count }
 
     init(store: TaskStore, defaults: UserDefaults = .standard) throws {
         self.store = store
         self.defaults = defaults
-        completedOptions = defaults.dictionary(forKey: Self.completedOptionsKey) as? [String: Int] ?? [:]
+        let options = defaults.dictionary(forKey: Self.completedOptionsKey) as? [String: Int] ?? [:]
         let lists = try store.lists()
         let savedID = Int64(defaults.integer(forKey: Self.selectedListKey))
         let initialIndex = lists.firstIndex { $0.id == savedID } ?? 0
         guard lists.indices.contains(initialIndex) else { throw TaskStoreError.listNotFound }
+        let listID = lists[initialIndex].id
         self.lists = lists
-        tasks = try store.tasks(in: lists[initialIndex].id)
+        completedOptions = options
         activeIndex = initialIndex
+        checklist = Checklist(try store.tasks(in: listID), options: options[String(listID), default: 0])
     }
 
     func completedOption(_ option: CompletedOption) -> Bool {
@@ -54,31 +61,54 @@ final class NoteTasks: ObservableObject {
         guard finishEditing(), finishRenaming() else { return }
         let key = String(list.id)
         let value = completedOptions[key, default: 0]
-        completedOptions[key] = enabled ? value | option.rawValue : value & ~option.rawValue
+        let updated = enabled ? value | option.rawValue : value & ~option.rawValue
+        guard updated != value else { return }
+        completedOptions[key] = updated
+        checklist = Checklist(tasks, options: updated)
         defaults.set(completedOptions, forKey: Self.completedOptionsKey)
     }
 
-    var visibleGroups: [TaskGroup] {
-        let hide = completedOption(.hide)
-        let moveToBottom = completedOption(.moveToBottom)
+    private struct Checklist {
+        let tasks: [NoteTask]
+        let ids: [Int64]
+        let groups: [TaskGroup]
+        let uncompletedCount: Int
 
-        func arranged<T>(_ items: [T], isCompleted: (T) -> Bool) -> [T] {
-            guard hide || moveToBottom else { return items }
-            let open = items.filter { !isCompleted($0) }
-            return hide ? open : open + items.filter(isCompleted)
-        }
-
-        var groups: [TaskGroup] = []
-        for task in tasks {
-            if task.indentLevel == 0 || groups.isEmpty {
-                groups.append(TaskGroup(parent: task))
-            } else {
-                groups[groups.count - 1].children.append(task)
+        init(_ tasks: [NoteTask], options: Int) {
+            self.tasks = tasks
+            let hide = options & CompletedOption.hide.rawValue != 0
+            let moveToBottom = options & CompletedOption.moveToBottom.rawValue != 0
+            var ids: [Int64] = []
+            ids.reserveCapacity(tasks.count)
+            var groups: [TaskGroup] = []
+            var uncompletedCount = 0
+            for task in tasks {
+                ids.append(task.id)
+                if !task.isCompleted { uncompletedCount += 1 }
+                if task.indentLevel == 0 || groups.isEmpty {
+                    groups.append(TaskGroup(parent: task))
+                } else {
+                    let index = groups.count - 1
+                    groups[index].children.append(task)
+                    if task.isCompleted { groups[index].hasCompletedSubtasks = true }
+                }
             }
-        }
-        return arranged(groups) { $0.parent.isCompleted }.map { group in
-            TaskGroup(parent: group.parent, children: arranged(group.children, isCompleted: \.isCompleted),
-                      hasCompletedSubtasks: group.children.contains(where: \.isCompleted))
+
+            func arranged<T>(_ items: [T], isCompleted: (T) -> Bool) -> [T] {
+                guard hide || moveToBottom else { return items }
+                let open = items.filter { !isCompleted($0) }
+                return hide ? open : open + items.filter(isCompleted)
+            }
+
+            if hide || moveToBottom {
+                groups = arranged(groups) { $0.parent.isCompleted }
+                for index in groups.indices {
+                    groups[index].children = arranged(groups[index].children, isCompleted: \.isCompleted)
+                }
+            }
+            self.ids = ids
+            self.groups = groups
+            self.uncompletedCount = uncompletedCount
         }
     }
 
@@ -98,10 +128,11 @@ final class NoteTasks: ObservableObject {
         guard lists.indices.contains(index), index != activeIndex,
               finishRenaming(), finishEditing() else { return }
         do {
-            let selectedTasks = try store.tasks(in: lists[index].id)
+            let listID = lists[index].id
+            let selectedTasks = try store.tasks(in: listID)
             activeIndex = index
-            tasks = selectedTasks
-            defaults.set(lists[index].id, forKey: Self.selectedListKey)
+            checklist = Checklist(selectedTasks, options: completedOptions[String(listID), default: 0])
+            defaults.set(listID, forKey: Self.selectedListKey)
             errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription
@@ -178,7 +209,8 @@ final class NoteTasks: ObservableObject {
     private func update(_ change: () throws -> Void) -> Bool {
         do {
             try change()
-            tasks = try store.tasks(in: list.id)
+            let listID = list.id
+            checklist = Checklist(try store.tasks(in: listID), options: completedOptions[String(listID), default: 0])
             errorMessage = nil
             return true
         } catch {

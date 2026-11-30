@@ -4,7 +4,7 @@ import SwiftUI
 struct NoteToolbar: View {
     private static let iconSize: CGFloat = 16
 
-    @ObservedObject var note: NoteTasks
+    let note: NoteTasks
     let palette: NotePalette
     let isDark: Bool
     let isPinned: Bool
