@@ -88,6 +88,7 @@ private struct NoteContent: View, Animatable {
         set { darkness = newValue }
     }
 
+    @Environment(\.displayScale) private var displayScale
     @State private var drafts: [Int64: String] = [:]
     @State private var footerFocusRequest = 0
 
@@ -198,7 +199,8 @@ private struct NoteContent: View, Animatable {
     private var separator: some View {
         Rectangle()
             .fill(palette.accent.opacity(0.22))
-            .frame(height: separatorHeight)
+            .frame(height: 1 / displayScale)
+            .allowsHitTesting(false)
     }
 
     private func toolbarSlot(height: CGFloat) -> some View {
@@ -228,6 +230,9 @@ private struct NoteContent: View, Animatable {
                 footer
                     .fixedSize(horizontal: false, vertical: true)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { resizeFooter($0) }
+                    .overlay(alignment: .top) {
+                        separator.padding(.horizontal, NotePresentation.contentPadding)
+                    }
                     .frame(height: presentation.showsEdges ? height : 0, alignment: .top)
                     .clipped()
                     .opacity(presentation.showsEdges ? 1 : 0)
@@ -290,7 +295,6 @@ private struct NoteContent: View, Animatable {
             drafts.removeValue(forKey: listID)
         }
         return VStack(alignment: .leading, spacing: 0) {
-            separator
             HStack(alignment: .top, spacing: 0) {
                 Button {
                     if hasDraft { submit() }
@@ -315,6 +319,7 @@ private struct NoteContent: View, Animatable {
                     .padding(.bottom, 8)
             }
         }
+        .padding(.top, separatorHeight)
         .padding(.horizontal, NotePresentation.contentPadding)
     }
 }
