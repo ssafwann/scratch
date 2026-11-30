@@ -123,6 +123,22 @@ struct TaskStoreTests {
         #expect(throws: TaskStoreError.taskNotFound) { try store.deleteTask(parent.id) }
     }
 
+    @Test func savesIndentChangesThatLeaveThePositionUnchanged() throws {
+        let store = try TaskStore()
+        let parent = try store.addTask("Parent", to: 1)
+        let next = try store.addTask("Next", to: 1)
+
+        try store.moveTask(next.id, to: 1, parentID: parent.id)
+        let nested = try #require(store.tasks(in: 1).last)
+        #expect(nested.position == 1)
+        #expect(nested.indentLevel == 1)
+
+        try store.moveTask(next.id, to: 1)
+        let promoted = try #require(store.tasks(in: 1).last)
+        #expect(promoted.position == 1)
+        #expect(promoted.indentLevel == 0)
+    }
+
     @Test func clearsCompletedTasksWithoutRemovingOpenParentsOrOtherLists() throws {
         let store = try TaskStore()
         let completed = try store.addTask("Completed parent", to: 1)
@@ -141,5 +157,21 @@ struct TaskStoreTests {
         #expect(remaining.map(\.position) == [0, 1])
         #expect(remaining.map(\.indentLevel) == [0, 1])
         #expect(try store.tasks(in: 2).map(\.id) == [other.id])
+    }
+
+    @Test func clearsACompletedGroupAcrossDeleteBatches() throws {
+        let store = try TaskStore()
+        let parent = try store.addTask("Parent", to: 1)
+        for index in 1...501 {
+            try store.addTask("Child \(index)", to: 1, parentID: parent.id)
+        }
+        let survivor = try store.addTask("Survivor", to: 1)
+
+        try store.toggleTask(parent.id)
+        try store.clearCompleted(in: 1)
+
+        let remaining = try store.tasks(in: 1)
+        #expect(remaining.map(\.id) == [survivor.id])
+        #expect(remaining.map(\.position) == [0])
     }
 }

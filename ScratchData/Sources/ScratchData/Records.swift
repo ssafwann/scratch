@@ -15,3 +15,15 @@ public struct NoteTask: Identifiable, Decodable, FetchableRecord, TableRecord, E
     public let position: Int
     public internal(set) var indentLevel: Int
 }
+
+extension NoteTask {
+    // The matching projection in TaskStore keeps the full-list read on GRDB's fast column path.
+    init(orderedRow row: Row) throws {
+        self.init(id: try row.decode(atIndex: 0),
+                  listID: try row.decode(atIndex: 1),
+                  text: try row.decode(atIndex: 2),
+                  isCompleted: try row.decode(atIndex: 3),
+                  position: try row.decode(atIndex: 4),
+                  indentLevel: try row.decode(atIndex: 5))
+    }
+}
