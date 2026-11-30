@@ -72,20 +72,26 @@ public final class TaskStore: Sendable {
     public func addTask(_ text: String, to listID: Int64, parentID: Int64? = nil) throws -> NoteTask {
         let text = try Self.validatedText(text)
         return try database.write { db in
-            let tasks = try Self.tasks(in: listID, db: db)
-            let position = try Self.insertionIndex(in: tasks, parentID: parentID, beforeTaskID: nil)
-            // Shift the existing rows before inserting so the new position is available.
-            try db.execute(
-                sql: "UPDATE tasks SET position = position + 1 WHERE listID = ? AND position >= ?",
-                arguments: [listID, position]
-            )
+            try Self.requireList(listID, db: db)
+            var position = try Self.endOfList(listID, db: db)
+            if let parentID {
+                guard let parent = try NoteTask.fetchOne(db, key: parentID),
+                      parent.listID == listID, parent.indentLevel == 0
+                else { throw TaskStoreError.invalidDestination }
+                if let nextParent = try Self.nextParentPosition(after: parent, db: db) {
+                    position = nextParent
+                    try db.execute(
+                        sql: "UPDATE tasks SET position = position + 1 WHERE listID = ? AND position >= ?",
+                        arguments: [listID, position]
+                    )
+                }
+                if parent.isCompleted { try Self.setCompletion(false, of: parentID, db: db) }
+            }
             try db.execute(
                 sql: "INSERT INTO tasks (listID, text, position, indentLevel) VALUES (?, ?, ?, ?)",
                 arguments: [listID, text, position, parentID == nil ? 0 : 1]
             )
-            let task = try Self.task(db.lastInsertedRowID, db: db)
-            try Self.reopenParent(parentID, in: tasks, db: db)
-            return task
+            return try Self.task(db.lastInsertedRowID, db: db)
         }
     }
 
@@ -100,16 +106,24 @@ public final class TaskStore: Sendable {
     public func toggleTask(_ id: Int64) throws {
         try database.write { db in
             let task = try Self.task(id, db: db)
-            let tasks = try Self.tasks(in: task.listID, db: db)
-            let index = task.position
             let completed = !task.isCompleted
-            let affected = completed ? Self.group(in: tasks, at: index) : index..<(index + 1)
-            for index in affected {
-                try Self.setCompletion(completed, of: tasks[index].id, db: db)
+            if completed, task.indentLevel == 0 {
+                let end = try Self.lastGroupPosition(for: task, db: db)
+                try db.execute(sql: """
+                    UPDATE tasks SET isCompleted = 1
+                    WHERE listID = ? AND position BETWEEN ? AND ? AND isCompleted = 0
+                    """, arguments: [task.listID, task.position, end])
+            } else {
+                try Self.setCompletion(completed, of: id, db: db)
             }
             if !completed, task.indentLevel == 1 {
-                let parentID = tasks[..<index].last { $0.indentLevel == 0 }?.id
-                try Self.reopenParent(parentID, in: tasks, db: db)
+                try db.execute(sql: """
+                    UPDATE tasks SET isCompleted = 0
+                    WHERE isCompleted = 1 AND id = (
+                        SELECT id FROM tasks WHERE listID = ? AND position < ? AND indentLevel = 0
+                        ORDER BY position DESC LIMIT 1
+                    )
+                    """, arguments: [task.listID, task.position])
             }
         }
     }
@@ -117,11 +131,16 @@ public final class TaskStore: Sendable {
     public func deleteTask(_ id: Int64) throws {
         try database.write { db in
             let task = try Self.task(id, db: db)
-            var tasks = try Self.tasks(in: task.listID, db: db)
-            let range = Self.group(in: tasks, at: task.position)
-            try Self.delete(tasks[range].map(\.id), db: db)
-            tasks.removeSubrange(range)
-            try Self.saveOrder(tasks, listID: task.listID, db: db)
+            let end = try Self.lastGroupPosition(for: task, db: db)
+            try db.execute(
+                sql: "DELETE FROM tasks WHERE listID = ? AND position BETWEEN ? AND ?",
+                arguments: [task.listID, task.position, end]
+            )
+            let removed = db.changesCount
+            try db.execute(
+                sql: "UPDATE tasks SET position = position - ? WHERE listID = ? AND position > ?",
+                arguments: [removed, task.listID, end]
+            )
         }
     }
 
@@ -165,7 +184,8 @@ public final class TaskStore: Sendable {
                 try Self.reopenParent(parentID, in: destination, db: db)
             }
             destination.insert(contentsOf: moved, at: index)
-            try Self.saveOrder(destination, listID: listID, db: db)
+            let changedIndent = task.indentLevel == moved[0].indentLevel ? nil : id
+            try Self.saveOrder(destination, listID: listID, changedIndent: changedIndent, db: db)
             if !sameList {
                 try Self.saveOrder(source, listID: task.listID, db: db)
             }
@@ -179,10 +199,39 @@ public final class TaskStore: Sendable {
     }
 
     private static func tasks(in listID: Int64, db: Database) throws -> [NoteTask] {
+        try requireList(listID, db: db)
+        let statement = try db.cachedStatement(sql: """
+            SELECT id, listID, text, isCompleted, position, indentLevel
+            FROM tasks WHERE listID = ? ORDER BY position
+            """)
+        let rows = try Row.fetchCursor(statement, arguments: [listID])
+        var tasks: [NoteTask] = []
+        while let row = try rows.next() {
+            tasks.append(try NoteTask(orderedRow: row))
+        }
+        return tasks
+    }
+
+    private static func requireList(_ listID: Int64, db: Database) throws {
         guard try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM lists WHERE id = ?)", arguments: [listID])
                 == true else { throw TaskStoreError.listNotFound }
-        return try NoteTask.fetchAll(db, sql: "SELECT * FROM tasks WHERE listID = ? ORDER BY position",
-                                     arguments: [listID])
+    }
+
+    private static func endOfList(_ listID: Int64, db: Database) throws -> Int {
+        try Int.fetchOne(db, sql: "SELECT COALESCE(MAX(position) + 1, 0) FROM tasks WHERE listID = ?",
+                         arguments: [listID]) ?? 0
+    }
+
+    private static func nextParentPosition(after task: NoteTask, db: Database) throws -> Int? {
+        try Int.fetchOne(db, sql: """
+            SELECT position FROM tasks WHERE listID = ? AND position > ? AND indentLevel = 0
+            ORDER BY position LIMIT 1
+            """, arguments: [task.listID, task.position])
+    }
+
+    private static func lastGroupPosition(for task: NoteTask, db: Database) throws -> Int {
+        guard task.indentLevel == 0 else { return task.position }
+        return try nextParentPosition(after: task, db: db).map { $0 - 1 } ?? Int.max
     }
 
     private static func task(_ id: Int64, db: Database) throws -> NoteTask {
@@ -228,16 +277,23 @@ public final class TaskStore: Sendable {
     }
 
     private static func delete(_ ids: [Int64], db: Database) throws {
-        for id in ids {
-            try db.execute(sql: "DELETE FROM tasks WHERE id = ?", arguments: [id])
+        // Bind a bounded number of parameters even on SQLite builds with low variable limits.
+        let batchSize = 500
+        for start in stride(from: 0, to: ids.count, by: batchSize) {
+            let batch = ids[start..<min(start + batchSize, ids.count)]
+            try NoteTask.filter(batch.contains(Column("id"))).deleteAll(db)
         }
     }
 
-    private static func saveOrder(_ tasks: [NoteTask], listID: Int64, db: Database) throws {
-        for (position, task) in tasks.enumerated() {
-            // A task can change indentation without changing its list or position.
-            try db.execute(sql: "UPDATE tasks SET listID = ?, position = ?, indentLevel = ? WHERE id = ?",
-                           arguments: [listID, position, task.indentLevel, task.id])
+    private static func saveOrder(
+        _ tasks: [NoteTask], listID: Int64, changedIndent: Int64? = nil, db: Database
+    ) throws {
+        let statement = try db.cachedStatement(
+            sql: "UPDATE tasks SET listID = ?, position = ?, indentLevel = ? WHERE id = ?"
+        )
+        for (position, task) in tasks.enumerated()
+        where task.listID != listID || task.position != position || task.id == changedIndent {
+            try statement.execute(arguments: [listID, position, task.indentLevel, task.id])
         }
     }
 }

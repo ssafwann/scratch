@@ -37,7 +37,7 @@ final class NotePresentation: ObservableObject {
 
 struct NoteView: View {
     @ObservedObject var presentation: NotePresentation
-    @ObservedObject var note: NoteTasks
+    let note: NoteTasks
     let togglePin: () -> Void
     let close: () -> Void
     let toggleCollapse: () -> Void
@@ -73,7 +73,7 @@ private struct PaletteTransitionKey: TransactionKey {
 
 private struct NoteContent: View, Animatable {
     @ObservedObject var presentation: NotePresentation
-    @ObservedObject var note: NoteTasks
+    let note: NoteTasks
     let togglePin: () -> Void
     let close: () -> Void
     let toggleCollapse: () -> Void
@@ -159,7 +159,7 @@ private struct NoteContent: View, Animatable {
         .ignoresSafeArea(.container, edges: .top)
         .environment(drag)
         .onChange(of: note.list.id) { _, _ in drag.cancel() }
-        .onChange(of: note.tasks.map(\.id)) { _, ids in drag.removeStaleFrames(keeping: Set(ids)) }
+        .onChange(of: note.taskIDs) { _, ids in drag.removeStaleFrames(keeping: Set(ids)) }
         .onChange(of: presentation.isFocused) { _, focused in
             if !focused { drag.cancel() }
         }
@@ -183,6 +183,7 @@ private struct NoteContent: View, Animatable {
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TaskDrag.coordinateSpace)) } action: {
             drag.viewport = $0
         }
+        .overlay { TaskDropMarker(drag: drag, accent: palette.accent) }
         .padding(.top, 8 + separatorHeight)
         .overlay(alignment: .top) {
             separator
@@ -266,7 +267,7 @@ private struct NoteContent: View, Animatable {
     }
 
     private var remainingPill: some View {
-        let remaining = note.tasks.filter { !$0.isCompleted }.count
+        let remaining = note.uncompletedCount
         return Text(remaining, format: .number)
             .font(.system(size: 11, weight: .medium).monospacedDigit())
             .foregroundStyle(palette.accent)
@@ -315,6 +316,26 @@ private struct NoteContent: View, Animatable {
             }
         }
         .padding(.horizontal, NotePresentation.contentPadding)
+    }
+}
+
+private struct TaskDropMarker: View {
+    let drag: TaskDrag
+    let accent: Color
+
+    var body: some View {
+        let frame = drag.indicatorFrame
+        GeometryReader { _ in
+            if let frame {
+                Capsule()
+                    .fill(accent)
+                    .frame(width: frame.width, height: frame.height)
+                    .offset(x: frame.minX, y: frame.minY)
+            }
+        }
+        .clipped()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

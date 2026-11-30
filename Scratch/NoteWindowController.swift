@@ -90,6 +90,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
     private var expandedHeight = defaultSize.height
     private var transitionID = 0
     private var isTransitioning = false
+    private var isPresentingInitialWindow = true
 
     private var isUpdatingFrame: Bool { (window as? NotePanel)?.isAdjustingNoteFrame == true }
 
@@ -127,6 +128,16 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         panel.hasShadow = false
         panel.onCompactDoubleClick = { [weak self] in self?.toggleCollapse() }
         panel.taskEditDismissal = { [weak self] point in self?.taskEditDismissal(at: point) }
+        panel.contentMinSize = Self.minimumSize
+        panel.minSize = Self.minimumSize
+        restoreFrame(of: panel)
+    }
+
+    func showInitialWindow() {
+        guard let panel = window as? NotePanel else { return }
+        // Let AppKit settle the initial key state before SwiftUI lays out the note.
+        panel.alphaValue = 0
+        panel.makeKeyAndOrderFront(nil)
 
         let hostingView = NSHostingView(rootView: NoteView(
             presentation: presentation,
@@ -140,9 +151,8 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         ))
         hostingView.sizingOptions = []
         panel.contentView = hostingView
-        panel.contentMinSize = Self.minimumSize
-        panel.minSize = Self.minimumSize
-        restoreFrame(of: panel)
+        isPresentingInitialWindow = false
+        panel.alphaValue = 1
     }
 
     @available(*, unavailable)
@@ -223,7 +233,12 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         guard presentation.isFocused != focused else { return }
         presentation.isFocused = focused
         if !presentation.isCollapsed {
-            transition(showsEdges: focused, showsTasks: true)
+            if isPresentingInitialWindow {
+                setWindowLayout(layout(showsEdges: focused, showsTasks: true))
+                presentation.showsEdges = focused
+            } else {
+                transition(showsEdges: focused, showsTasks: true)
+            }
         }
     }
 

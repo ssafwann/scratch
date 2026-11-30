@@ -5,7 +5,7 @@ struct ListTabs<CountPill: View>: View {
     private static var hoverAnimation: Animation { .easeInOut(duration: 0.12) }
     private static var focusAnimation: Animation { .easeInOut(duration: 0.18) }
 
-    @ObservedObject var note: NoteTasks
+    let note: NoteTasks
     let palette: NotePalette
     let isFocused: Bool
     let countPill: CountPill
@@ -71,6 +71,7 @@ struct ListTabs<CountPill: View>: View {
 
     @ViewBuilder private var title: some View {
         if isFocused, note.isRenaming {
+            @Bindable var note = note
             TaskTextField(placeholder: "List name", text: $note.renamedTitle, palette: palette,
                           autofocus: true, singleLine: true, cancel: { note.cancelRenaming() }) {
                 note.finishRenaming()
