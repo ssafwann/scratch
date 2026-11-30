@@ -49,6 +49,7 @@ struct NoteScrollView<Content: View>: View {
 private struct ChecklistScrollThumb: View {
     let accent: Color
     let scroll: ChecklistScrollState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geometry in
@@ -65,7 +66,7 @@ private struct ChecklistScrollThumb: View {
                     .frame(width: 4, height: thumbHeight)
                     .offset(y: 4 + progress * (trackHeight - thumbHeight))
                     .opacity(isVisible ? 1 : 0)
-                    .animation(.easeOut(duration: 0.12), value: isVisible)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isVisible)
             }
         }
     }

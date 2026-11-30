@@ -24,7 +24,10 @@ private final class EdgeTestDelegate: NSObject, NSApplicationDelegate {
     private let controller: NoteWindowController
 
     init(note: NoteTasks, defaults: UserDefaults) {
-        controller = NoteWindowController(note: note, defaults: defaults) { NSApp.terminate(nil) }
+        controller = NoteWindowController(note: note, defaults: defaults,
+                                          shouldReduceMotion: { EdgeWindowGeometry.reduceMotion }) {
+            NSApp.terminate(nil)
+        }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

@@ -13,7 +13,7 @@ Enable or disable login startup from **Scratch → Launch at Login**.
 ## Tests
 
 - Run the storage suite with `swift test --package-path ScratchData`.
-- Run `Tests/AppKitEdgeCases/run.zsh` from a logged-in macOS desktop with Xcode and Python 3. It builds the `ScratchAppKitTests` scheme and launches a foreground app with a temporary database and isolated preferences. The 21 checks cover draft submission, frame ordering, title anchoring, interrupted transitions, footer geometry, native key-window handoffs, and drag cleanup.
+- Run `Tests/AppKitEdgeCases/run.zsh` from a logged-in macOS desktop with Xcode and Python 3. It builds the `ScratchAppKitTests` scheme and launches a foreground app with a temporary database and isolated preferences. The 24 checks cover draft submission, frame ordering, title anchoring, interrupted transitions, footer geometry, native key-window handoffs, drag cleanup, Reduce Motion, and window restoration.
 
 The AppKit fixture compiles the app's window and view sources with test-only access to transition state and measurements. It has a separate entry point and bundle identifier. The runner launches it through LaunchServices so the focus tests can exercise actual key-window changes. Cross-display pointer behaviour and composited frames require physical desktop verification.
 

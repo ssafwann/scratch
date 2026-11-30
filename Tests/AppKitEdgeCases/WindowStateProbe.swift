@@ -4,6 +4,7 @@ import ScratchData
 @MainActor
 enum EdgeWindowGeometry {
     static var header: CGRect?
+    static var reduceMotion = false
 }
 
 extension NoteWindowController {
@@ -217,5 +218,42 @@ extension NoteWindowController {
                && near(panel.frame.height, focusedAfterMove.height + 25))
         edgeResizeFooter(to: singleLine)
         panel.dragRegion = originalRegion
+
+        edgeApplyFocusImmediately(false)
+        let resting = panel.frame
+        edgeSetFocused(true)
+        let revealQueued = edgeIsTransitioning
+        EdgeWindowGeometry.reduceMotion = true
+        defer { EdgeWindowGeometry.reduceMotion = false }
+        edgeSetFocused(false)
+        let immediateBlur = !edgeIsTransitioning && !edgePresentation.showsEdges && sameFrame(panel.frame, resting)
+        try? await Task.sleep(for: .milliseconds(250))
+        result("Reduce Motion can interrupt a queued reveal without stale geometry",
+               revealQueued && immediateBlur && !edgePresentation.showsEdges && sameFrame(panel.frame, resting))
+
+        edgeSetFocused(true)
+        let revealed = panel.frame
+        let immediateFocus = !edgeIsTransitioning && edgePresentation.showsEdges && revealed.height > resting.height
+        edgeToggleCollapse()
+        let immediateCollapse = !edgeIsTransitioning && panel.isCompact && !edgePresentation.showsTasks
+        edgeToggleCollapse()
+        let immediateExpand = !edgeIsTransitioning && !panel.isCompact && edgePresentation.showsTasks
+        result("Reduce Motion settles focus, collapse and expansion synchronously",
+               immediateFocus && immediateCollapse && immediateExpand && sameFrame(panel.frame, revealed))
+
+        let suite = "ScratchEdgeTests.DisplayRestore.\(UUID().uuidString)"
+        if let defaults = UserDefaults(suiteName: suite) {
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let saved = CGRect(x: 100_000, y: 100_000, width: 402, height: 457)
+            defaults.set(NSStringFromRect(saved), forKey: "noteFrame")
+            let restored = NoteWindowController(note: edgeNote, defaults: defaults) {}
+            let frame = restored.window?.frame
+            let bounds = restored.window?.screen?.visibleFrame
+            result("restoring a note from a missing display preserves its size on a visible screen",
+                   frame.map { near($0.width, saved.width) && near($0.height, saved.height)
+                       && bounds?.contains($0) == true } == true)
+        } else {
+            result("display restoration has isolated preferences", false)
+        }
     }
 }

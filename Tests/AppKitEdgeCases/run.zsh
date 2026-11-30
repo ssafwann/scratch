@@ -55,7 +55,7 @@ finally:
     print(errors.read_text(), end="", file=sys.stderr)
     stdout = output.read_text()
     print(stdout, end="")
-for prefix, expected in [("EDGE", 8), ("WINDOW", 13)]:
+for prefix, expected in [("EDGE", 8), ("WINDOW", 16)]:
     lines = [line for line in stdout.splitlines() if line.startswith(prefix + " ")]
     passed = sum(line.startswith(prefix + " PASS ") for line in lines)
     if len(lines) != expected or passed != expected:
