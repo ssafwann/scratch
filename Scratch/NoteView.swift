@@ -302,6 +302,7 @@ private struct NoteContent: View, Animatable {
         let actionHeight: CGFloat = 24
         let bottomInset = panelInset + borderWidth
         let verticalPadding = (NotePresentation.footerHeight - separatorHeight - actionHeight - bottomInset) / 2
+        let opticalOffset: CGFloat = 1
         let listID = note.list.id
         let draft = Binding(get: { drafts[listID, default: ""] }, set: { drafts[listID] = $0 })
         let hasDraft = !draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -322,11 +323,13 @@ private struct NoteContent: View, Animatable {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Add task")
                 TaskTextField(placeholder: "Add task…", text: draft, palette: palette, isEnabled: controlsInteractive,
-                              focusRequest: footerFocusRequest, submit: submit)
+                              focusRequest: footerFocusRequest, drawsPlaceholderInEditor: true, submit: submit)
                     .padding(.top, (actionHeight - TaskTextField.minimumMultilineHeight) / 2)
+                    // Keep the former prompt baseline when using the editor's glyph layout.
+                    .offset(y: 1)
             }
-            .padding(.vertical, verticalPadding)
-            .padding(.bottom, bottomInset)
+            .padding(.top, verticalPadding + opticalOffset)
+            .padding(.bottom, verticalPadding + bottomInset - opticalOffset)
             if let error = note.errorMessage {
                 Text(error)
                     .font(.caption)
