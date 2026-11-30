@@ -5,75 +5,74 @@ private let noteScrollCoordinateSpace = "note scroll viewport"
 
 struct NoteScrollView<Content: View>: View {
     let accent: Color
+    let isCompact: Bool
     @ViewBuilder let content: () -> Content
 
-    @State private var contentFrame = CGRect.zero
-    @State private var isHovered = false
-    @State private var isScrolling = false
-    @State private var scrollUpdate = 0
-    @State private var edgeScroller = ChecklistEdgeScroller()
+    @State private var scroll = ChecklistScrollState()
     @Environment(TaskDrag.self) private var drag
 
     var body: some View {
         ScrollView {
             content()
                 .background {
-                    ScrollViewProbe(scroller: edgeScroller)
-                        .allowsHitTesting(false)
+                    ScrollViewProbe(scroller: scroll).allowsHitTesting(false)
                 }
                 .onGeometryChange(for: CGRect.self) {
                     $0.frame(in: .named(noteScrollCoordinateSpace))
-                } action: { frame in
-                    if abs(frame.minY - contentFrame.minY) > 0.5 {
-                        isScrolling = true
-                        scrollUpdate += 1
-                    }
-                    contentFrame = frame
-                }
+                } action: { scroll.updateContentFrame($0, tracksActivity: !isCompact) }
         }
         .coordinateSpace(name: noteScrollCoordinateSpace)
         .scrollIndicators(.never)
-        .onHover { isHovered = $0 }
+        .onHover { scroll.isHovered = $0 }
+        .onChange(of: isCompact) { _, compact in
+            if compact { scroll.stopActivity() }
+        }
+        .onDisappear { scroll.stopActivity() }
         .task(id: drag.isEdgeScrolling) {
             while drag.isEdgeScrolling, !Task.isCancelled {
-                edgeScroller.scroll(by: drag.edgeScrollStep)
+                scroll.scroll(by: drag.edgeScrollStep)
                 try? await Task.sleep(for: .milliseconds(16))
             }
         }
-        .task(id: scrollUpdate) {
-            guard scrollUpdate > 0 else { return }
-            try? await Task.sleep(for: .milliseconds(650))
-            if !Task.isCancelled { isScrolling = false }
-        }
         .overlay(alignment: .trailing) {
-            GeometryReader { geometry in
-                thumb(viewportHeight: geometry.size.height)
+            if !isCompact {
+                ChecklistScrollThumb(accent: accent, scroll: scroll)
+                    .frame(width: 4)
+                    .padding(.trailing, 3)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
-            .frame(width: 4)
-            .padding(.trailing, 3)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
         }
     }
+}
 
-    @ViewBuilder private func thumb(viewportHeight: CGFloat) -> some View {
-        let scrollRange = contentFrame.height - viewportHeight
-        if scrollRange > 0.5, viewportHeight > 8 {
-            let trackHeight = viewportHeight - 8
-            let thumbHeight = min(trackHeight, max(16, trackHeight * viewportHeight / contentFrame.height))
-            let progress = min(max(-contentFrame.minY / scrollRange, 0), 1)
-            Capsule()
-                .fill(accent.opacity(0.45))
-                .frame(width: 4, height: thumbHeight)
-                .offset(y: 4 + progress * (trackHeight - thumbHeight))
-                .opacity(isHovered || isScrolling ? 1 : 0)
-                .animation(.easeOut(duration: 0.12), value: isHovered || isScrolling)
+private struct ChecklistScrollThumb: View {
+    let accent: Color
+    let scroll: ChecklistScrollState
+
+    var body: some View {
+        GeometryReader { geometry in
+            let viewportHeight = geometry.size.height
+            let contentFrame = scroll.contentFrame
+            let scrollRange = contentFrame.height - viewportHeight
+            if scrollRange > 0.5, viewportHeight > 8 {
+                let trackHeight = viewportHeight - 8
+                let thumbHeight = min(trackHeight, max(16, trackHeight * viewportHeight / contentFrame.height))
+                let progress = min(max(-contentFrame.minY / scrollRange, 0), 1)
+                let isVisible = scroll.isHovered || scroll.isScrolling
+                Capsule()
+                    .fill(accent.opacity(0.45))
+                    .frame(width: 4, height: thumbHeight)
+                    .offset(y: 4 + progress * (trackHeight - thumbHeight))
+                    .opacity(isVisible ? 1 : 0)
+                    .animation(.easeOut(duration: 0.12), value: isVisible)
+            }
         }
     }
 }
 
 private struct ScrollViewProbe: NSViewRepresentable {
-    let scroller: ChecklistEdgeScroller
+    let scroller: ChecklistScrollState
 
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
@@ -85,8 +84,46 @@ private struct ScrollViewProbe: NSViewRepresentable {
 }
 
 @MainActor
-private final class ChecklistEdgeScroller {
-    weak var view: NSView?
+@Observable
+private final class ChecklistScrollState {
+    private(set) var contentFrame = CGRect.zero
+    private(set) var isScrolling = false
+    var isHovered = false
+
+    @ObservationIgnored weak var view: NSView?
+    @ObservationIgnored private var hideTimer: Timer?
+
+    func updateContentFrame(_ frame: CGRect, tracksActivity: Bool) {
+        let moved = abs(frame.minY - contentFrame.minY) > 0.5
+        contentFrame = frame
+        guard tracksActivity, moved else { return }
+        if !isScrolling { isScrolling = true }
+
+        if let hideTimer {
+            hideTimer.fireDate = Date(timeIntervalSinceNow: 0.65)
+            return
+        }
+
+        let timer = Timer(timeInterval: 0.65, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.stopScrolling()
+            }
+        }
+        timer.tolerance = 0.05
+        hideTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    func stopActivity() {
+        stopScrolling()
+        isHovered = false
+    }
+
+    private func stopScrolling() {
+        hideTimer?.invalidate()
+        hideTimer = nil
+        isScrolling = false
+    }
 
     func scroll(by delta: CGFloat) {
         guard let scrollView = view?.enclosingScrollView else { return }
