@@ -231,19 +231,19 @@ private struct NoteContent: View, Animatable {
         let insetAdjustment = presentation.showsTasks ? 0 : NotePresentation.collapsedInset - panelInset
         return Group {
             if presentation.isCollapsed {
-                Button(action: toggleCollapse) {
-                    HStack(spacing: 6) {
-                        Text(note.list.name)
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(palette.ink)
-                            .lineLimit(1)
-                        Spacer(minLength: 6)
-                        remainingPill
-                    }
-                    .contentShape(Rectangle())
+                HStack(spacing: 6) {
+                    Text(note.list.name)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(palette.ink)
+                        .lineLimit(1)
+                    Spacer(minLength: 6)
+                    remainingPill
                 }
-                .buttonStyle(.plain)
+                .contentShape(Rectangle())
+                .accessibilityElement(children: .ignore)
+                .accessibilityAddTraits(.isButton)
                 .accessibilityLabel("Expand \(note.list.name)")
+                .accessibilityAction(.default, toggleCollapse)
             } else {
                 ListTabs(note: note, palette: palette, isFocused: presentation.isFocused, countPill: remainingPill)
             }
