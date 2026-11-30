@@ -50,7 +50,8 @@ struct NoteToolbar: View {
         let tint = NSColor(palette.accent)
         let size = Self.outlinedIconSize
         return NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
-            guard let source = NSImage(named: "list-filter") else { return false }
+            guard let source = NSImage(systemSymbolName: "line.horizontal.3.decrease.circle",
+                                       accessibilityDescription: nil) else { return false }
             source.draw(in: rect)
             tint.setFill()
             rect.fill(using: .sourceAtop)
