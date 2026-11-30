@@ -24,7 +24,8 @@ struct NoteToolbar: View {
             }
             Spacer()
             button("chevron-up", label: "Collapse Note", action: toggleCollapse)
-            button(isPinned ? "pin-filled" : "pin", label: isPinned ? "Unpin Note" : "Pin Note", action: togglePin)
+            button(isPinned ? "pin-filled" : "pin", label: isPinned ? "Unpin Note" : "Pin Note",
+                   size: 15, action: togglePin)
             button("x", label: "Close", action: close)
         }
         .padding(.horizontal, NotePresentation.contentPadding)
@@ -94,17 +95,18 @@ struct NoteToolbar: View {
         )
     }
 
-    private func toolbarIcon(_ name: String, opacity: Double = 1) -> some View {
+    private func toolbarIcon(_ name: String, size: CGFloat = Self.iconSize, opacity: Double = 1) -> some View {
         Image(name)
             .resizable()
             .renderingMode(.template)
             .foregroundStyle(palette.accent.opacity(opacity))
-            .frame(width: Self.iconSize, height: Self.iconSize)
+            .frame(width: size, height: size)
     }
 
-    private func button(_ name: String, label: String, opacity: Double = 1, action: @escaping () -> Void) -> some View {
+    private func button(_ name: String, label: String, size: CGFloat = Self.iconSize, opacity: Double = 1,
+                        action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            toolbarIcon(name, opacity: opacity)
+            toolbarIcon(name, size: size, opacity: opacity)
         }
         .buttonStyle(ToolbarButtonStyle())
         .accessibilityLabel(label)
