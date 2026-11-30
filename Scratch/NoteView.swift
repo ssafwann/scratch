@@ -256,6 +256,7 @@ private struct NoteContent: View, Animatable {
                 .accessibilityAction(.default, toggleCollapse)
             } else {
                 ListTabs(note: note, palette: palette, isFocused: presentation.isFocused,
+                         showsTabs: presentation.showsEdges,
                          countPill: remainingPill, toggleCollapse: toggleCollapse,
                          reportTitleFrame: { presentation.titleFrame = $0 })
             }
