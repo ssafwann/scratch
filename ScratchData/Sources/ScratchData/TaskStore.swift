@@ -153,9 +153,9 @@ public final class TaskStore: Sendable {
 
     public func clearCompleted(in listID: Int64) throws {
         try database.write { db in
-            let tasks = try Self.tasks(in: listID, db: db)
+            let tasks = try Self.taskOrder(in: listID, db: db)
             var removed: [Int64] = []
-            var remaining: [NoteTask] = []
+            var remaining: [TaskOrderEntry] = []
             var parentCompleted = false
             for task in tasks {
                 if task.indentLevel == 0 { parentCompleted = task.isCompleted }
@@ -176,8 +176,11 @@ public final class TaskStore: Sendable {
         _ id: Int64, to listID: Int64, parentID: Int64? = nil, beforeTaskID: Int64? = nil
     ) throws {
         try database.write { db in
-            let task = try Self.task(id, db: db)
-            var source = try Self.tasks(in: task.listID, db: db)
+            guard let task = try TaskOrderEntry.fetchOne(db, sql: """
+                SELECT id, listID, isCompleted, position, indentLevel FROM tasks WHERE id = ?
+                """, arguments: [id])
+            else { throw TaskStoreError.taskNotFound }
+            var source = try Self.taskOrder(in: task.listID, db: db)
             let sourceParentID = task.indentLevel == 1
                 ? source[..<task.position].last { $0.indentLevel == 0 }?.id
                 : nil
@@ -187,7 +190,7 @@ public final class TaskStore: Sendable {
             source.removeSubrange(range)
 
             let sameList = task.listID == listID
-            var destination = sameList ? source : try Self.tasks(in: listID, db: db)
+            var destination = sameList ? source : try Self.taskOrder(in: listID, db: db)
             let index = try Self.insertionIndex(in: destination, parentID: parentID, beforeTaskID: beforeTaskID)
             moved[0].indentLevel = parentID == nil ? 0 : 1
             destination.insert(contentsOf: moved, at: index)
@@ -223,6 +226,31 @@ public final class TaskStore: Sendable {
         return tasks
     }
 
+    private struct TaskOrderEntry: FetchableRecord {
+        let id: Int64
+        let listID: Int64
+        let isCompleted: Bool
+        let position: Int
+        var indentLevel: Int
+
+        init(row: Row) throws {
+            id = try row.decode(atIndex: 0)
+            listID = try row.decode(atIndex: 1)
+            isCompleted = try row.decode(atIndex: 2)
+            position = try row.decode(atIndex: 3)
+            indentLevel = try row.decode(atIndex: 4)
+        }
+    }
+
+    private static func taskOrder(in listID: Int64, db: Database) throws -> [TaskOrderEntry] {
+        try requireList(listID, db: db)
+        let statement = try db.cachedStatement(sql: """
+            SELECT id, listID, isCompleted, position, indentLevel
+            FROM tasks WHERE listID = ? ORDER BY position
+            """)
+        return try TaskOrderEntry.fetchAll(statement, arguments: [listID])
+    }
+
     private static func requireList(_ listID: Int64, db: Database) throws {
         guard try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM lists WHERE id = ?)", arguments: [listID])
                 == true else { throw TaskStoreError.listNotFound }
@@ -250,7 +278,7 @@ public final class TaskStore: Sendable {
         return task
     }
 
-    private static func group(in tasks: [NoteTask], at index: Int) -> Range<Int> {
+    private static func group(in tasks: [TaskOrderEntry], at index: Int) -> Range<Int> {
         let next = index + 1
         guard tasks[index].indentLevel == 0 else { return index..<next }
         let end = tasks[next...].firstIndex { $0.indentLevel == 0 } ?? tasks.endIndex
@@ -258,7 +286,7 @@ public final class TaskStore: Sendable {
     }
 
     private static func insertionIndex(
-        in tasks: [NoteTask], parentID: Int64?, beforeTaskID: Int64?
+        in tasks: [TaskOrderEntry], parentID: Int64?, beforeTaskID: Int64?
     ) throws -> Int {
         let candidates: Range<Int>
         let depth: Int
@@ -314,7 +342,7 @@ public final class TaskStore: Sendable {
     }
 
     private static func saveOrder(
-        _ tasks: [NoteTask], listID: Int64, changedIndent: Int64? = nil, db: Database
+        _ tasks: [TaskOrderEntry], listID: Int64, changedIndent: Int64? = nil, db: Database
     ) throws {
         let statement = try db.cachedStatement(
             sql: "UPDATE tasks SET listID = ?, position = ?, indentLevel = ? WHERE id = ?"
