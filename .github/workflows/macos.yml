@@ -23,7 +23,7 @@ jobs:
           xcodebuild -project Scratch.xcodeproj -scheme Scratch -configuration Release \
             -destination 'generic/platform=macOS' -derivedDataPath DerivedData/CI \
             -onlyUsePackageVersionsFromResolvedFile -quiet build
-          lipo -verify_arch arm64 x86_64 DerivedData/CI/Build/Products/Release/Scratch.app/Contents/MacOS/Scratch
+          lipo DerivedData/CI/Build/Products/Release/Scratch.app/Contents/MacOS/Scratch -verify_arch arm64 x86_64
       - name: Build the foreground AppKit fixture
         run: |
           xcodebuild -project Scratch.xcodeproj -scheme ScratchAppKitTests -configuration Release \
