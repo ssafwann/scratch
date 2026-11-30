@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 import SwiftUI
 
 enum WindowDragRegion {
@@ -15,29 +16,51 @@ final class NotePanel: NSPanel {
     var onBackgroundDoubleClick: (() -> Void)?
     var taskEditDismissal: ((NSPoint) -> (() -> Void)?)?
     var dragRegion: ((NSPoint) -> WindowDragRegion?)?
-    var onBeginWindowDrag: (((() -> Void)?) -> Void)?
+    var onBeginWindowDrag: (((() -> Void)?, Bool) -> Void)?
+    var onEndPointerDrag: ((Bool) -> Void)?
+    private var pointerDrag: PointerDrag?
+    private var dragDisplayLink: CADisplayLink?
+    private var pendingDragOrigin: NSPoint?
     private var dismissAfterClick: (() -> Void)?
 
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
         case .leftMouseDown:
+            if let previous = pointerDrag {
+                cancelPointerDrag()
+                onEndPointerDrag?(previous.didMove)
+            }
             dismissAfterClick = taskEditDismissal?(event.locationInWindow)
             if let region = windowDragRegion(at: event.locationInWindow) {
                 let dismiss = dismissAfterClick
                 dismissAfterClick = nil
                 if region == .header, event.clickCount == 2 {
                     onBackgroundDoubleClick?()
-                } else {
-                    onBeginWindowDrag?(dismiss)
+                } else if let pointer = event.cgEvent?.location {
+                    pointerDrag = PointerDrag(start: pointer, origin: frame.origin)
+                    onBeginWindowDrag?(dismiss, false)
                     makeKey()
-                    // The Window Server tracks the physical pointer and notifies window managers.
+                } else {
+                    onBeginWindowDrag?(dismiss, true)
+                    makeKey()
                     performDrag(with: event)
                 }
                 return
             }
         case .leftMouseDragged:
             dismissAfterClick = nil
+            if pointerDrag != nil {
+                updateDragOrigin(with: event)
+                return
+            }
         case .leftMouseUp:
+            if let drag = pointerDrag {
+                if drag.didMove { updateDragOrigin(with: event) }
+                placeDraggedWindow()
+                cancelPointerDrag()
+                onEndPointerDrag?(drag.didMove)
+                return
+            }
             let dismiss = dismissAfterClick
             dismissAfterClick = nil
             super.sendEvent(event)
@@ -48,6 +71,38 @@ final class NotePanel: NSPanel {
             break
         }
         super.sendEvent(event)
+    }
+
+    func cancelPointerDrag() {
+        dragDisplayLink?.invalidate()
+        dragDisplayLink = nil
+        pendingDragOrigin = nil
+        pointerDrag = nil
+    }
+
+    private func updateDragOrigin(with event: NSEvent) {
+        guard var drag = pointerDrag, let pointer = event.cgEvent?.location,
+              let origin = drag.targetOrigin(at: pointer) else { return }
+        pointerDrag = drag
+        pendingDragOrigin = origin
+        if dragDisplayLink == nil {
+            // Keep one refresh source for the whole gesture, including while the
+            // window's backing scale changes at a display boundary.
+            let selector = #selector(placeDraggedWindow(_:))
+            let link = NSScreen.screens.first?.displayLink(target: self, selector: selector)
+                ?? displayLink(target: self, selector: selector)
+            link.add(to: .main, forMode: .common)
+            dragDisplayLink = link
+        }
+    }
+
+    @objc private func placeDraggedWindow(_ link: CADisplayLink? = nil) {
+        guard let origin = pendingDragOrigin else { return }
+        pendingDragOrigin = nil
+        guard frame.origin != origin else { return }
+        isAdjustingNoteFrame = true
+        defer { isAdjustingNoteFrame = false }
+        setFrame(NSRect(origin: origin, size: frame.size), display: false, animate: false)
     }
 
     func windowDragRegion(at point: NSPoint) -> WindowDragRegion? {
@@ -61,6 +116,21 @@ final class NotePanel: NSPanel {
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
         // Edge reveals extend an already positioned note around its fixed title.
         isAdjustingNoteFrame ? frameRect : super.constrainFrameRect(frameRect, to: screen)
+    }
+}
+
+private struct PointerDrag {
+    let start: CGPoint
+    let origin: NSPoint
+    private(set) var didMove = false
+
+    mutating func targetOrigin(at pointer: CGPoint) -> NSPoint? {
+        // Quartz's desktop y-axis points down, while AppKit's points up.
+        let dx = pointer.x - start.x
+        let dy = start.y - pointer.y
+        guard didMove || hypot(dx, dy) >= 3 else { return nil }
+        didMove = true
+        return NSPoint(x: origin.x + dx, y: origin.y + dy)
     }
 }
 
@@ -89,6 +159,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
     private var isPresentingInitialWindow = true
 
     private var isUpdatingFrame: Bool { (window as? NotePanel)?.isAdjustingNoteFrame == true }
+    private var isMovingWindow: Bool { dragStartOrigin != nil }
 
     init(note: NoteTasks, defaults: UserDefaults = .standard, didClose: @escaping () -> Void) {
         self.note = note
@@ -130,7 +201,10 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         }
         panel.taskEditDismissal = { [weak self] point in self?.taskEditDismissal(at: point) }
         panel.dragRegion = { [weak self] point in self?.dragRegion(at: point) }
-        panel.onBeginWindowDrag = { [weak self] dismiss in self?.beginWindowDrag(dismiss: dismiss) }
+        panel.onBeginWindowDrag = { [weak self] dismiss, needsMouseUpPoll in
+            self?.beginWindowDrag(dismiss: dismiss, needsMouseUpPoll: needsMouseUpPoll)
+        }
+        panel.onEndPointerDrag = { [weak self] moved in self?.finishWindowDrag(moved: moved) }
         panel.contentMinSize = Self.minimumSize
         panel.minSize = Self.minimumSize
         restoreFrame(of: panel)
@@ -164,7 +238,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
-        if !isPresentingInitialWindow, let panel = window as? NotePanel,
+        if !isPresentingInitialWindow, !isMovingWindow, let panel = window as? NotePanel,
            let event = NSApp.currentEvent, event.window === panel, event.type == .leftMouseDown, event.clickCount == 1,
            panel.windowDragRegion(at: event.locationInWindow) != nil {
             beginWindowDrag(dismiss: nil)
@@ -173,21 +247,21 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowDidResignKey(_ notification: Notification) {
-        guard windowDragTimer == nil else { return }
+        guard !isMovingWindow else { return }
         note.finishRenaming()
         note.finishEditing()
         setFocused(false)
     }
 
     func windowWillMove(_ notification: Notification) {
-        if !isUpdatingFrame, NSEvent.pressedMouseButtons & 1 != 0 {
+        if !isUpdatingFrame, !isMovingWindow, NSEvent.pressedMouseButtons & 1 != 0 {
             beginWindowDrag(dismiss: nil)
         }
     }
 
     func windowDidMove(_ notification: Notification) {
         guard !isUpdatingFrame else { return }
-        if windowDragTimer != nil {
+        if isMovingWindow {
             lastDragMove = ProcessInfo.processInfo.systemUptime
             return
         }
@@ -203,7 +277,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
                 MainActor.assumeIsolated {
                     guard let self else { return }
                     self.frameSaveTimer = nil
-                    if self.windowDragTimer == nil {
+                    if !self.isMovingWindow {
                         self.saveFrame()
                     } else {
                         self.scheduleFrameSave()
@@ -222,7 +296,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowDidResize(_ notification: Notification) {
-        guard !isUpdatingFrame, windowDragTimer == nil, let window = window as? NotePanel else { return }
+        guard !isUpdatingFrame, !isMovingWindow, let window = window as? NotePanel else { return }
         let frame = window.frame
         let size = clampedWindowSize(frame.size)
         if frame.size != size {
@@ -237,6 +311,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        (window as? NotePanel)?.cancelPointerDrag()
         windowDragTimer?.invalidate()
         windowDragTimer = nil
         note.finishRenaming()
@@ -250,7 +325,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func savePendingFrame() {
-        if frameSaveTimer != nil || windowDragTimer != nil { saveFrame() }
+        if frameSaveTimer != nil || isMovingWindow { saveFrame() }
     }
 
     private func togglePin() {
@@ -288,11 +363,19 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         return note.visibleGroups.isEmpty && presentation.taskDrag.viewport.contains(point) ? .emptyChecklist : nil
     }
 
-    private func beginWindowDrag(dismiss: (() -> Void)?) {
+    private func beginWindowDrag(dismiss: (() -> Void)?, needsMouseUpPoll: Bool = true) {
         if let dismiss { dismissAfterDragClick = dismiss }
-        guard windowDragTimer == nil, let window else { return }
-        dragStartOrigin = window.frame.origin
-        lastDragMove = 0
+        if !isMovingWindow {
+            guard let window else { return }
+            dragStartOrigin = window.frame.origin
+            lastDragMove = 0
+        }
+        guard needsMouseUpPoll else {
+            windowDragTimer?.invalidate()
+            windowDragTimer = nil
+            return
+        }
+        guard windowDragTimer == nil else { return }
         // The Window Server may consume mouse-up. Resume on the default run loop once
         // the button is up and move notifications have settled.
         windowDragTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
@@ -307,13 +390,13 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    private func finishWindowDrag() {
-        guard windowDragTimer != nil, let window else { return }
+    private func finishWindowDrag(moved: Bool? = nil) {
+        guard let dragStartOrigin, let window else { return }
         windowDragTimer?.invalidate()
         windowDragTimer = nil
-        let didMove = dragStartOrigin != window.frame.origin
+        let didMove = moved ?? (dragStartOrigin != window.frame.origin)
         let dismiss = dismissAfterDragClick
-        dragStartOrigin = nil
+        self.dragStartOrigin = nil
         dismissAfterDragClick = nil
         if didMove {
             scheduleFrameSave()
@@ -338,7 +421,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func setFocused(_ focused: Bool) {
-        guard presentation.isFocused != focused, windowDragTimer == nil else { return }
+        guard presentation.isFocused != focused, !isMovingWindow else { return }
         presentation.isFocused = focused
         if !presentation.isCollapsed {
             if isPresentingInitialWindow {
@@ -404,7 +487,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func setWindowLayout(_ layout: NotePresentation.WindowLayout) {
-        guard let panel = window as? NotePanel, windowDragTimer == nil,
+        guard let panel = window as? NotePanel, !isMovingWindow,
               presentation.windowLayout != layout else { return }
         let base = noteFrame(in: panel.frame)
         var target = base
