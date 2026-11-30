@@ -37,6 +37,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         note.showInitialWindow()
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        note?.savePendingFrame()
+    }
+
     private func installMainMenu() {
         let mainMenu = NSMenu()
         let appItem = NSMenuItem()

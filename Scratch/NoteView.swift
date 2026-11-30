@@ -88,7 +88,6 @@ private struct NoteContent: View, Animatable {
         set { darkness = newValue }
     }
 
-    @Environment(\.displayScale) private var displayScale
     @State private var drafts: [Int64: String] = [:]
     @State private var footerFocusRequest = 0
 
@@ -197,10 +196,7 @@ private struct NoteContent: View, Animatable {
     }
 
     private var separator: some View {
-        Rectangle()
-            .fill(palette.accent.opacity(0.22))
-            .frame(height: 1 / displayScale)
-            .allowsHitTesting(false)
+        NoteSeparator(accent: palette.accent)
     }
 
     private func toolbarSlot(height: CGFloat) -> some View {
@@ -321,6 +317,18 @@ private struct NoteContent: View, Animatable {
         }
         .padding(.top, separatorHeight)
         .padding(.horizontal, NotePresentation.contentPadding)
+    }
+}
+
+private struct NoteSeparator: View {
+    @Environment(\.displayScale) private var displayScale
+    let accent: Color
+
+    var body: some View {
+        Rectangle()
+            .fill(accent.opacity(0.22))
+            .frame(height: 1 / displayScale)
+            .allowsHitTesting(false)
     }
 }
 

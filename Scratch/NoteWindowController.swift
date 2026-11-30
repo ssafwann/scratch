@@ -78,6 +78,7 @@ final class NotePanel: NSPanel {
 final class NoteWindowController: NSWindowController, NSWindowDelegate {
     private static let frameKey = "noteFrame"
     private static let pinnedKey = "notePinned"
+    private static let frameSaveDelay: TimeInterval = 0.2
     private static let revealAnimation = Animation.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.18)
     private static let defaultSize = NSSize(width: 320, height: 360)
     private static let minimumSize = NSSize(width: 280, height: 200)
@@ -86,6 +87,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
     private let presentation: NotePresentation
     private let note: NoteTasks
     private let didClose: () -> Void
+    private var frameSaveTimer: Timer?
     private var footerHeight = NotePresentation.footerHeight
     private var expandedHeight = defaultSize.height
     private var transitionID = 0
@@ -172,7 +174,14 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
 
     func windowDidMove(_ notification: Notification) {
         guard !isUpdatingFrame else { return }
-        saveFrame()
+        // Keep frame serialization and preferences updates out of the drag loop.
+        if let frameSaveTimer {
+            frameSaveTimer.fireDate = Date(timeIntervalSinceNow: Self.frameSaveDelay)
+        } else {
+            frameSaveTimer = Timer.scheduledTimer(withTimeInterval: Self.frameSaveDelay, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated { self?.saveFrame() }
+            }
+        }
     }
 
     func windowDidEndLiveResize(_ notification: Notification) {
@@ -207,6 +216,10 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         note.selectList(at: index)
     }
 
+    func savePendingFrame() {
+        if frameSaveTimer != nil { saveFrame() }
+    }
+
     private func togglePin() {
         presentation.isPinned.toggle()
         window?.level = presentation.isPinned ? .floating : .normal
@@ -225,6 +238,8 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func saveFrame() {
+        frameSaveTimer?.invalidate()
+        frameSaveTimer = nil
         guard !isUpdatingFrame, let window else { return }
         defaults.set(NSStringFromRect(noteFrame(in: window.frame)), forKey: Self.frameKey)
     }
