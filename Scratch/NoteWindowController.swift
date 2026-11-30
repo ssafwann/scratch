@@ -47,7 +47,8 @@ final class NotePanel: NSPanel {
                     focusFromClick()
                     onBackgroundDoubleClick?()
                 } else {
-                    pointerDrag = PointerDrag(start: desktopLocation(of: event), origin: frame.origin)
+                    pointerDrag = PointerDrag(start: desktopLocation(of: event), origin: frame.origin,
+                                              screens: NSScreen.screens.map(\.frame))
                     onBeginWindowDrag?(dismiss)
                 }
                 return
@@ -119,7 +120,29 @@ final class NotePanel: NSPanel {
         guard frame.origin != origin else { return }
         isAdjustingNoteFrame = true
         defer { isAdjustingNoteFrame = false }
-        setFrameOrigin(origin)
+        let target = NSRect(origin: origin, size: frame.size)
+        if let screens = pointerDrag?.screens, screens.count > 1,
+           dominantScreen(for: frame, among: screens) != dominantScreen(for: target, among: screens) {
+            // Let AppKit update the full frame at the display handoff, where a
+            // position-only move can leave the note looking translucent.
+            setFrame(target, display: false, animate: false)
+        } else {
+            setFrameOrigin(origin)
+        }
+    }
+
+    private func dominantScreen(for rect: NSRect, among screens: [NSRect]) -> Int? {
+        var largestArea: CGFloat = 0
+        var result: Int?
+        for (index, screen) in screens.enumerated() {
+            let intersection = rect.intersection(screen)
+            let area = intersection.width * intersection.height
+            if area > largestArea {
+                largestArea = area
+                result = index
+            }
+        }
+        return result
     }
 
     private func desktopLocation(of event: NSEvent) -> CGPoint {
@@ -144,6 +167,7 @@ final class NotePanel: NSPanel {
 private struct PointerDrag {
     let start: CGPoint
     let origin: NSPoint
+    let screens: [NSRect]
     private(set) var didMove = false
 
     mutating func targetOrigin(at pointer: CGPoint) -> NSPoint? {
