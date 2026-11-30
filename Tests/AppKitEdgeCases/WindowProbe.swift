@@ -76,6 +76,7 @@ extension NoteWindowController {
         result("deactivation without mouse-up releases drag and hides controls",
                !isMovingWindow && !presentation.isFocused && !presentation.showsEdges)
         panel.dragRegion = originalDragRegion
+        await runWindowStateAudit()
         fflush(nil)
         NSApp.terminate(nil)
     }

@@ -10,7 +10,7 @@ Open `Scratch.xcodeproj` in Xcode, select the Scratch scheme, and press Cmd+R.
 
 Enable or disable login startup from **Scratch → Launch at Login**.
 
-Run the data-layer tests with `swift test --package-path ScratchData`. From a logged-in macOS desktop with Xcode and Python 3, run `Tests/AppKitEdgeCases/run.zsh` to exercise tab submissions and window interactions against a temporary database.
+Run the data-layer tests with `swift test --package-path ScratchData`. From a logged-in macOS desktop with Xcode and Python 3, run `Tests/AppKitEdgeCases/run.zsh` to exercise tab submissions and window interactions against a temporary database. The window checks cover frame ordering, title anchor geometry, interrupted transitions, multiline footer resizing, key-window handoffs, and drag cleanup. They observe AppKit frames and SwiftUI layout geometry. Cross-display pointer behaviour and composited frames require desktop verification.
 
 ## License
 
