@@ -12,7 +12,6 @@ final class NoteTasks {
     struct TaskGroup: Identifiable {
         let parent: NoteTask
         var children: [NoteTask] = []
-        var hasCompletedSubtasks = false
         var id: Int64 { parent.id }
     }
 
@@ -93,7 +92,6 @@ final class NoteTasks {
                 } else {
                     let index = groups.count - 1
                     groups[index].children.append(task)
-                    if task.isCompleted { groups[index].hasCompletedSubtasks = true }
                 }
             }
 

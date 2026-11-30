@@ -13,7 +13,7 @@ struct TaskGroupView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            row(group.parent, hasCompletedSubtasks: group.hasCompletedSubtasks)
+            row(group.parent)
             ForEach(group.children) { child in
                 row(child)
             }
@@ -31,9 +31,8 @@ struct TaskGroupView: View {
         }
     }
 
-    private func row(_ task: NoteTask, hasCompletedSubtasks: Bool = false) -> some View {
-        TaskRow(task: task, note: note, palette: palette, isFocused: isFocused,
-                hasCompletedSubtasks: hasCompletedSubtasks)
+    private func row(_ task: NoteTask) -> some View {
+        TaskRow(task: task, note: note, palette: palette, isFocused: isFocused)
             .padding(.vertical, rowVerticalPadding)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TaskDrag.coordinateSpace)) } action: {
                 drag.rowFrames[task.id] = $0

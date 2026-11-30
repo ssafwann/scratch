@@ -24,7 +24,7 @@
 - Support inline Markdown in tasks for **bold**, *italic*, `code`, ~~strikethrough~~, and [links](https://example.com). Bold marks an important task.
 - In a focused note, hovering over a task reveals a filled X on the right. Reserve its space to prevent layout shifts. Deletion is immediate and permanent.
 - Allow one level of subtasks in v1. Show an inline “Add subtask” row only while editing a task. Its filled plus matches the subtask checkbox size and has no hover background. Keep basic creation in this inline row.
-- Completing a parent completes all its subtasks. Deleting a parent removes all its subtasks, including when clear completed deletes that parent.
+- Checking or unchecking a parent sets all its subtasks to the same completion state. A parent with subtasks is checked when all of them are checked. Deleting a parent removes all its subtasks, including when clear completed deletes that parent.
 - Drag to reorder tasks with their subtasks or move a subtask to another parent. Drop onto a list's tab dot to move the task to that list.
 - Use a 4-point note-tinted scrollbar thumb with a transparent track. Show it while scrolling or hovering. Hide contextual controls when the note loses focus.
 

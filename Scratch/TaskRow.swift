@@ -16,7 +16,6 @@ struct TaskRow: View {
     let note: NoteTasks
     let palette: NotePalette
     let isFocused: Bool
-    let hasCompletedSubtasks: Bool
 
     @State private var isHovered = false
     @State private var isCheckboxHovered = false
@@ -104,15 +103,12 @@ struct TaskRow: View {
     }
 
     private func checkbox(label: String) -> some View {
-        let isFilled = task.isCompleted || hasCompletedSubtasks
         let isHighlighted = isFocused && isCheckboxHovered
         return Button {
             note.toggle(task)
         } label: {
             TaskCheckboxDrawing(palette: palette, isHighlighted: isHighlighted,
-                                fill: isFilled ? 1 : 0, check: task.isCompleted ? 1 : 0,
-                                dash: hasCompletedSubtasks && !task.isCompleted ? 1 : 0)
-                .animation(completionAnimation, value: hasCompletedSubtasks)
+                                completion: task.isCompleted ? 1 : 0)
                 .animation(completionAnimation, value: task.isCompleted)
                 .frame(width: Self.checkboxSize, height: Self.checkboxSize)
                 .frame(width: Self.leadingIconColumnWidth, height: 20, alignment: .leading)
@@ -121,7 +117,7 @@ struct TaskRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
-        .accessibilityValue(task.isCompleted ? "Completed" : hasCompletedSubtasks ? "Partially completed" : "Uncompleted")
+        .accessibilityValue(task.isCompleted ? "Completed" : "Uncompleted")
         .accessibilityHint(task.isCompleted ? "Mark uncompleted" : "Mark completed")
     }
 }
@@ -129,47 +125,38 @@ struct TaskRow: View {
 private struct TaskCheckboxDrawing: View, Animatable {
     let palette: NotePalette
     let isHighlighted: Bool
-    nonisolated var fill: Double
-    nonisolated var check: Double
-    nonisolated var dash: Double
+    nonisolated var completion: Double
 
-    nonisolated var animatableData: AnimatablePair<Double, AnimatablePair<Double, Double>> {
-        get { AnimatablePair(fill, AnimatablePair(check, dash)) }
-        set {
-            fill = newValue.first
-            check = newValue.second.first
-            dash = newValue.second.second
-        }
+    nonisolated var animatableData: Double {
+        get { completion }
+        set { completion = newValue }
     }
 
     var body: some View {
         Canvas { context, size in
             let bounds = CGRect(origin: .zero, size: size)
             let shape = RoundedRectangle(cornerRadius: 3)
-            let fillOpacity = isHighlighted ? 0.12 + 0.74 * fill : fill
+            let fillOpacity = isHighlighted ? 0.12 + 0.74 * completion : completion
             if fillOpacity > 0 {
                 context.fill(shape.path(in: bounds), with: .color(palette.accent.opacity(fillOpacity)))
             }
-            if fill < 1 {
-                context.stroke(shape.inset(by: 0.5).path(in: bounds), with: .color(palette.accent.opacity(1 - fill)))
+            if completion < 1 {
+                context.stroke(shape.inset(by: 0.5).path(in: bounds),
+                               with: .color(palette.accent.opacity(1 - completion)))
             }
-            let stroke = StrokeStyle(lineWidth: 1.1, lineCap: .round, lineJoin: .round)
-            let scale = size.width / 13
-            if dash > 0 {
-                context.stroke(mark(isDash: true, scale: scale), with: .color(palette.paper.opacity(dash)), style: stroke)
-            }
-            if check > 0 {
-                let path = mark(isDash: false, scale: scale).trimmedPath(from: 0, to: check)
+            if completion > 0 {
+                let stroke = StrokeStyle(lineWidth: 1.1, lineCap: .round, lineJoin: .round)
+                let path = checkmark(scale: size.width / 13).trimmedPath(from: 0, to: completion)
                 context.stroke(path, with: .color(palette.paper), style: stroke)
             }
         }
     }
 
-    private func mark(isDash: Bool, scale: CGFloat) -> Path {
+    private func checkmark(scale: CGFloat) -> Path {
         let path = Path { path in
             path.move(to: CGPoint(x: 3, y: 6.5))
-            if !isDash { path.addLine(to: CGPoint(x: 5.5, y: 9)) }
-            path.addLine(to: CGPoint(x: 10, y: isDash ? 6.5 : 4))
+            path.addLine(to: CGPoint(x: 5.5, y: 9))
+            path.addLine(to: CGPoint(x: 10, y: 4))
         }
         return path.applying(CGAffineTransform(scaleX: scale, y: scale))
     }
