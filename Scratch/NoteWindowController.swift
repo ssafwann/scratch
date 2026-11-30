@@ -102,6 +102,13 @@ final class NotePanel: NSPanel {
         pointerDrag = nil
     }
 
+    func finishInterruptedPointerDrag() {
+        guard let drag = pointerDrag else { return }
+        placeDraggedWindow()
+        cancelPointerDrag()
+        onEndPointerDrag?(drag.didMove)
+    }
+
     private func updateDragOrigin(with event: NSEvent) {
         guard var drag = pointerDrag, let origin = drag.targetOrigin(at: desktopLocation(of: event)) else { return }
         pointerDrag = drag
@@ -329,6 +336,8 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func applicationDidResignActive() {
+        // A mouse-up can go to another app after activation changes mid-drag.
+        (window as? NotePanel)?.finishInterruptedPointerDrag()
         if presentation.isFocused { resignFocus() }
     }
 
