@@ -1,3 +1,4 @@
+import ScratchData
 import SwiftUI
 
 struct ListTabs<CountPill: View>: View {
@@ -73,11 +74,18 @@ struct ListTabs<CountPill: View>: View {
 
     @ViewBuilder private var title: some View {
         if isFocused, note.isRenaming {
-            @Bindable var note = note
-            TaskTextField(placeholder: "List name", text: $note.renamedTitle, palette: palette,
-                          autofocus: true, singleLine: true, cancel: { note.cancelRenaming() }) {
-                note.finishRenaming()
+            let list = note.list
+            let key = DraftKey(.listTitle, list.id)
+            let text = Binding(get: { note.draft(for: key) ?? list.name }, set: {
+                if note.list.id == list.id, note.isRenaming { note.saveDraft($0, for: key) }
+            })
+            TaskTextField(placeholder: "List name", text: text, palette: palette,
+                          autofocus: true, singleLine: true, cancel: {
+                if note.list.id == list.id { note.cancelRenaming() }
+            }) {
+                if note.list.id == list.id { note.finishRenaming() }
             }
+            .id(list.id)
         } else if isFocused {
             let preview = previewIndex
             let isPreview = preview != nil && preview != note.activeIndex

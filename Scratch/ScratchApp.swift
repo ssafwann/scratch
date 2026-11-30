@@ -37,6 +37,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         note.showInitialWindow()
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        note?.prepareToClose() == false ? .terminateCancel : .terminateNow
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         note?.savePendingFrame()
     }
@@ -116,6 +120,6 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     }
 
     @objc private func closeNote() {
-        note?.window?.close()
+        note?.requestClose()
     }
 }

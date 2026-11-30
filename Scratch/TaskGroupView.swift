@@ -18,7 +18,11 @@ struct TaskGroupView: View {
                 row(child)
             }
             if isFocused, note.editingTaskID == group.id {
-                AddSubtaskRow(palette: palette) { text in
+                let key = DraftKey(.newSubtask, group.id)
+                AddSubtaskRow(palette: palette,
+                              text: Binding(get: { note.draft(for: key) ?? "" },
+                                            set: { note.saveDraft($0.isEmpty ? nil : $0, for: key) }),
+                              discard: { note.discardDraft(key) }) { text in
                     note.add(text, parentID: group.id)
                 }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TaskDrag.coordinateSpace)) } action: {
@@ -82,20 +86,21 @@ private struct AddSubtaskRow: View {
     private static let actionHeight: CGFloat = 20
 
     let palette: NotePalette
+    @Binding var text: String
+    let discard: () -> Bool
     let add: (String) -> Bool
 
     @State private var isAdding = false
-    @State private var text = ""
 
     var body: some View {
         Group {
-            if isAdding {
+            if isAdding || !text.isEmpty {
                 HStack(alignment: .top, spacing: TaskActionIcon.textGap) {
                     addIcon
                         .frame(height: Self.actionHeight)
                     TaskTextField(placeholder: "Add subtask", text: $text, palette: palette,
-                                  autofocus: true, cancel: close) {
-                        if add(text) { close() }
+                                  autofocus: isAdding, cancel: close) {
+                        if add(text) { isAdding = false }
                     }
                     .padding(.top, (Self.actionHeight - TaskTextField.minimumMultilineHeight) / 2)
                 }
@@ -126,8 +131,7 @@ private struct AddSubtaskRow: View {
     }
 
     private func close() {
-        text = ""
-        isAdding = false
+        if discard() { isAdding = false }
     }
 }
 
