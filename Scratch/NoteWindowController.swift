@@ -8,7 +8,7 @@ final class NotePanel: NSPanel {
 
     var isAdjustingNoteFrame = false
     var isCompact = false
-    var onCompactClick: (() -> Void)?
+    var onCompactDoubleClick: (() -> Void)?
     private struct CompactDrag {
         let start: NSPoint
         let origin: NSPoint
@@ -39,7 +39,7 @@ final class NotePanel: NSPanel {
             case .leftMouseUp:
                 if let drag = compactDrag {
                     compactDrag = nil
-                    if !drag.didMove { onCompactClick?() }
+                    if !drag.didMove, event.clickCount == 2 { onCompactDoubleClick?() }
                     return
                 }
             default:
@@ -108,7 +108,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
-        panel.onCompactClick = { [weak self] in self?.toggleCollapse() }
+        panel.onCompactDoubleClick = { [weak self] in self?.toggleCollapse() }
 
         let hostingView = NSHostingView(rootView: NoteView(
             presentation: presentation,
