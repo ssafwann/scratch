@@ -168,7 +168,9 @@ struct TaskStoreIntegrityTests {
             do {
                 let store = try TaskStore.open(in: directory)
                 try store.addTask("Keep this task", to: 1)
-                #expect(throws: TaskStoreError.databaseInUse) { try TaskStore.open(in: directory) }
+                withExtendedLifetime(store) { () -> Void in
+                    #expect(throws: TaskStoreError.databaseInUse) { try TaskStore.open(in: directory) }
+                }
             }
             let reopened = try TaskStore.open(in: directory)
             #expect(try reopened.tasks(in: 1).map(\.text) == ["Keep this task"])

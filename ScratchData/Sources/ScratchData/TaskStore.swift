@@ -124,7 +124,10 @@ public final class TaskStore: Sendable {
     }
 
     deinit {
-        try? instanceLock?.close()
+        guard let instanceLock else { return }
+        // A duplicated descriptor can retain the lock after this handle closes.
+        while flock(instanceLock.fileDescriptor, LOCK_UN) == -1, errno == EINTR {}
+        try? instanceLock.close()
     }
 
     public static func openDefault() throws -> TaskStore {
