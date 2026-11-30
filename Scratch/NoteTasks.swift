@@ -16,6 +16,7 @@ final class NoteTasks: ObservableObject {
     }
 
     private static let completedOptionsKey = "completedTaskOptions"
+    private static let selectedListKey = "selectedListID"
 
     @Published private(set) var lists: [TaskList]
     @Published private(set) var activeIndex = 0
@@ -37,9 +38,12 @@ final class NoteTasks: ObservableObject {
         self.defaults = defaults
         completedOptions = defaults.dictionary(forKey: Self.completedOptionsKey) as? [String: Int] ?? [:]
         let lists = try store.lists()
-        guard let list = lists.first else { throw TaskStoreError.listNotFound }
+        let savedID = Int64(defaults.integer(forKey: Self.selectedListKey))
+        let initialIndex = lists.firstIndex { $0.id == savedID } ?? 0
+        guard lists.indices.contains(initialIndex) else { throw TaskStoreError.listNotFound }
         self.lists = lists
-        tasks = try store.tasks(in: list.id)
+        tasks = try store.tasks(in: lists[initialIndex].id)
+        activeIndex = initialIndex
     }
 
     func completedOption(_ option: CompletedOption) -> Bool {
@@ -97,6 +101,7 @@ final class NoteTasks: ObservableObject {
             let selectedTasks = try store.tasks(in: lists[index].id)
             activeIndex = index
             tasks = selectedTasks
+            defaults.set(lists[index].id, forKey: Self.selectedListKey)
             errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription
