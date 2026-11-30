@@ -158,7 +158,7 @@ final class TaskDrag {
     }
 
     private func begin(task: NoteTask, from start: CGPoint, note: NoteTasks, reduceMotion: Bool) {
-        guard note.finishRenaming(), note.finishEditing(),
+        guard note.finishActiveEditor(),
               let first = rowFrames[task.id], !first.isEmpty,
               let group = note.visibleGroups.first(where: { $0.id == task.id || $0.children.contains { $0.id == task.id } })
         else { return }

@@ -1,5 +1,6 @@
+import Foundation
+import Observation
 import ScratchData
-import SwiftUI
 
 @MainActor
 @Observable
@@ -103,7 +104,11 @@ final class NoteTasks {
     }
 
     func prepareToClose() -> Bool {
-        flushPendingDrafts() && finishRenaming() && finishEditing()
+        flushPendingDrafts() && finishActiveEditor()
+    }
+
+    func finishActiveEditor() -> Bool {
+        finishRenaming() && finishEditing()
     }
 
     func completedOption(_ option: CompletedOption) -> Bool {
@@ -111,7 +116,7 @@ final class NoteTasks {
     }
 
     func setCompletedOption(_ option: CompletedOption, enabled: Bool) {
-        guard finishEditing(), finishRenaming() else { return }
+        guard finishActiveEditor() else { return }
         let key = String(list.id)
         let value = completedOptions[key, default: 0]
         let updated = enabled ? value | option.rawValue : value & ~option.rawValue
@@ -175,14 +180,14 @@ final class NoteTasks {
     }
 
     func clearCompleted() {
-        guard finishEditing(), finishRenaming(), flushPendingDrafts() else { return }
+        guard finishActiveEditor(), flushPendingDrafts() else { return }
         let before = taskIDs
         if update({ try store.clearCompleted(in: list.id) }) { forgetDeletedDrafts(from: before) }
     }
 
     func selectList(at index: Int) {
         guard lists.indices.contains(index), index != activeIndex,
-              finishRenaming(), finishEditing() else { return }
+              finishActiveEditor() else { return }
         do {
             let listID = lists[index].id
             let selectedTasks = try store.tasks(in: listID)
@@ -227,10 +232,21 @@ final class NoteTasks {
         if discardDraft(key) { isRenaming = false }
     }
 
-    func add(_ text: String, parentID: Int64? = nil) -> Bool {
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
-        let key = parentID.map { DraftKey(.newSubtask, $0) } ?? DraftKey(.newTask, list.id)
-        guard update({ try store.addTask(text, to: list.id, parentID: parentID, consumingDraft: true) })
+    /// Submits the draft owned by the editor that initiated the action.
+    func submitDraft(_ key: DraftKey) -> Bool {
+        let parentID: Int64?
+        switch key.kind {
+        case .newTask:
+            // A native editor can submit before SwiftUI updates it for the next tab.
+            guard key.targetID == list.id, finishActiveEditor() else { return false }
+            parentID = nil
+        case .newSubtask:
+            parentID = key.targetID
+        case .taskEdit, .listTitle:
+            return false
+        }
+        guard let text = draft(for: key), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              update({ try store.addTask(text, to: list.id, parentID: parentID, consumingDraft: true) })
         else { return false }
         forgetDraft(key)
         return true
@@ -247,7 +263,7 @@ final class NoteTasks {
 
     func beginEditing(_ task: NoteTask) {
         guard task.listID == list.id, editingTaskID != task.id,
-              finishRenaming(), finishEditing() else { return }
+              finishActiveEditor() else { return }
         editingTaskID = task.id
     }
 

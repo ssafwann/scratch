@@ -65,6 +65,6 @@ run = subprocess.run([app / "Contents/MacOS/Scratch"], env=dict(
     timeout=30, text=True, stdout=subprocess.PIPE, check=True)
 print(run.stdout, end="")
 lines = [line for line in run.stdout.splitlines() if line.startswith("EDGE ")]
-if len(lines) != 6 or any(line.startswith("EDGE FAIL") for line in lines):
+if len(lines) != 8 or any(line.startswith("EDGE FAIL") for line in lines):
     raise SystemExit(1)
 PY

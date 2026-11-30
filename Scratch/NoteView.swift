@@ -315,11 +315,7 @@ private struct NoteTaskFooter: View {
         let draft = Binding(get: { note.draft(for: key) ?? "" },
                             set: { note.saveDraft($0.isEmpty ? nil : $0, for: key) })
         let hasDraft = !draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let submit = {
-            // AppKit can deliver an action before SwiftUI updates the field for the new tab.
-            guard note.list.id == key.targetID, note.finishRenaming(), note.finishEditing() else { return }
-            _ = note.add(draft.wrappedValue)
-        }
+        let submit: () -> Void = { _ = note.submitDraft(key) }
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 0) {
                 Button {
