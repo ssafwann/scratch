@@ -9,6 +9,7 @@ struct ListTabs<CountPill: View>: View {
     let palette: NotePalette
     let isFocused: Bool
     let countPill: CountPill
+    let toggleCollapse: () -> Void
 
     @State private var hoveredIndex: Int?
     @Environment(TaskDrag.self) private var drag
@@ -86,6 +87,10 @@ struct ListTabs<CountPill: View>: View {
                     .animation(Self.hoverAnimation, value: isPreview)
             }
             .buttonStyle(.plain)
+            .highPriorityGesture(
+                TapGesture(count: 2).onEnded { toggleCollapse() }
+                    .exclusively(before: TapGesture().onEnded { note.beginRenaming() })
+            )
             .accessibilityLabel("Rename \(note.list.name)")
         } else {
             Text(note.list.name)

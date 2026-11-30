@@ -115,8 +115,16 @@ private struct NoteContent: View, Animatable {
             // The window reserves these slots before the reveal. Only the mask and the
             // controls animate, so the title and the scroll view keep their coordinates.
             VStack(spacing: 0) {
-                toolbarSlot(height: topSpace)
-                header
+                VStack(spacing: 0) {
+                    toolbarSlot(height: topSpace)
+                    header
+                }
+                .background {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture(count: 2, perform: toggleCollapse)
+                        .allowsHitTesting(!presentation.isCollapsed)
+                }
                 taskList
                     .frame(height: layout.isCompact ? 0 : nil, alignment: .top)
                     .clipped()
@@ -245,7 +253,8 @@ private struct NoteContent: View, Animatable {
                 .accessibilityLabel("Expand \(note.list.name)")
                 .accessibilityAction(.default, toggleCollapse)
             } else {
-                ListTabs(note: note, palette: palette, isFocused: presentation.isFocused, countPill: remainingPill)
+                ListTabs(note: note, palette: palette, isFocused: presentation.isFocused,
+                         countPill: remainingPill, toggleCollapse: toggleCollapse)
             }
         }
         .padding(.horizontal, NotePresentation.contentPadding + insetAdjustment)
