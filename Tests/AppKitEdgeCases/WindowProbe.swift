@@ -34,6 +34,21 @@ extension NoteWindowController {
             }
         } else { result("footer attached to window", false) }
 
+        if let parent = note.tasks.first {
+            let key = DraftKey(.newSubtask, parent.id)
+            note.saveDraft("subtask draft", for: key)
+            selectList(at: 0)
+            let submittedToWrongList = note.submitDraft(key)
+            result("outgoing subtask draft remains on its parent",
+                   !submittedToWrongList && note.tasks.isEmpty && note.draft(for: key) == "subtask draft")
+            selectList(at: 1)
+            let submitted = note.submitDraft(key)
+            let submittedAgain = note.submitDraft(key)
+            result("subtask draft submits once on its own list",
+                   submitted && !submittedAgain && note.draft(for: key) == nil
+                   && note.tasks.filter { $0.text == "subtask draft" && $0.indentLevel == 1 }.count == 1)
+        } else { result("subtask test has a parent", false) }
+
         for i in 0..<40 {
             toggleCollapse()
             setFocused(i % 2 == 0)
@@ -61,6 +76,7 @@ extension NoteWindowController {
         result("deactivation without mouse-up releases drag and hides controls",
                !isMovingWindow && !presentation.isFocused && !presentation.showsEdges)
         panel.dragRegion = originalDragRegion
+        await runWindowStateAudit()
         fflush(nil)
         NSApp.terminate(nil)
     }

@@ -38,6 +38,10 @@ public final class TaskStore: Sendable {
         var configuration = Configuration()
         configuration.busyMode = .timeout(0.5)
         database = try DatabaseQueue(path: path, configuration: configuration)
+        try Self.prepareDatabase(database)
+    }
+
+    private static func prepareDatabase(_ database: DatabaseQueue) throws {
         var migrator = DatabaseMigrator()
         migrator.registerMigration("createListsAndTasks") { db in
             try db.execute(sql: """
@@ -107,8 +111,9 @@ public final class TaskStore: Sendable {
         try database.read { db in
             guard try String.fetchOne(db, sql: "PRAGMA quick_check(1)") == "ok"
             else { throw TaskStoreError.invalidChecklist }
-            if try migrator.hasBeenSuperseded(db) { throw TaskStoreError.newerDatabase }
-            if try migrator.appliedIdentifiers(db).contains("createListsAndTasks") {
+            let applied = try migrator.appliedIdentifiers(db)
+            guard applied.isSubset(of: migrator.migrations) else { throw TaskStoreError.newerDatabase }
+            if applied.contains("createListsAndTasks") {
                 guard try Int64.fetchAll(db, sql: "SELECT id FROM lists ORDER BY id") == [1, 2, 3, 4, 5, 6],
                       try Row.fetchOne(db, sql: "PRAGMA foreign_key_check") == nil
                 else { throw TaskStoreError.invalidChecklist }

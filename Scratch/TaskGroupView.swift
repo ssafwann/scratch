@@ -22,9 +22,8 @@ struct TaskGroupView: View {
                 AddSubtaskRow(palette: palette,
                               text: Binding(get: { note.draft(for: key) ?? "" },
                                             set: { note.saveDraft($0.isEmpty ? nil : $0, for: key) }),
-                              discard: { note.discardDraft(key) }) { text in
-                    note.add(text, parentID: group.id)
-                }
+                              discard: { note.discardDraft(key) },
+                              submit: { note.submitDraft(key) })
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TaskDrag.coordinateSpace)) } action: {
                     drag.subtaskComposerFrame = (group.id, $0)
                 }
@@ -88,7 +87,7 @@ private struct AddSubtaskRow: View {
     let palette: NotePalette
     @Binding var text: String
     let discard: () -> Bool
-    let add: (String) -> Bool
+    let submit: () -> Bool
 
     @State private var isAdding = false
 
@@ -100,7 +99,7 @@ private struct AddSubtaskRow: View {
                         .frame(height: Self.actionHeight)
                     TaskTextField(placeholder: "Add subtask", text: $text, palette: palette,
                                   autofocus: isAdding, cancel: close) {
-                        if add(text) { isAdding = false }
+                        if submit() { isAdding = false }
                     }
                     .padding(.top, (Self.actionHeight - TaskTextField.minimumMultilineHeight) / 2)
                 }

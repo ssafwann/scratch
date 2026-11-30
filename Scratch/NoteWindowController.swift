@@ -538,7 +538,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func toggleCollapse() {
-        guard note.finishRenaming(), note.finishEditing() else { return }
+        guard note.finishActiveEditor() else { return }
         presentation.isCollapsed.toggle()
         transition(showsEdges: presentation.isFocused && !presentation.isCollapsed,
                    showsTasks: !presentation.isCollapsed)

@@ -11,7 +11,7 @@ mkdir -p "$scratch_test_dir/source"
 git -C "$repo" archive HEAD | tar -x -C "$scratch_test_dir/source"
 cp "$repo"/Scratch/*.swift "$scratch_test_dir/source/Scratch/"
 cp "$repo"/ScratchData/Sources/ScratchData/*.swift "$scratch_test_dir/source/ScratchData/Sources/ScratchData/"
-cat "$test_dir/WindowProbe.swift" >> "$scratch_test_dir/source/Scratch/NoteWindowController.swift"
+cat "$test_dir/WindowProbe.swift" "$test_dir/WindowStateProbe.swift" >> "$scratch_test_dir/source/Scratch/NoteWindowController.swift"
 python3 - "$scratch_test_dir/source/Scratch" <<'PY'
 from pathlib import Path
 import sys
@@ -27,6 +27,14 @@ editor = root / "TaskTextField.swift"
 source = replace_once(editor.read_text(), "        let editor = TaskEditor()", """        let editor = TaskEditor()
         if label == "Add task…" { EdgeEditorProbe.footer = editor }""")
 editor.write_text(source + "\n@MainActor enum EdgeEditorProbe { static weak var footer: NSTextView? }\n")
+
+note_view = root / "NoteView.swift"
+source = replace_once(note_view.read_text(), "                    header\n", """                    header
+                        .onGeometryChange(for: CGRect.self) {
+                            $0.frame(in: .named(TaskDrag.coordinateSpace))
+                        } action: { EdgeWindowGeometry.header = $0 }
+""")
+note_view.write_text(source)
 
 app = root / "ScratchApp.swift"
 source = replace_once(app.read_text(), "            tasks = try NoteTasks(store: TaskStore.openDefault())", """            guard let path = ProcessInfo.processInfo.environment["SCRATCH_EDGE_DATABASE"] else {
@@ -50,6 +58,7 @@ xcodebuild -project "$scratch_test_dir/source/Scratch.xcodeproj" -scheme Scratch
 python3 - "$scratch_test_dir" <<'PY'
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 
@@ -60,11 +69,38 @@ home.mkdir()
 subprocess.run(["plutil", "-replace", "CFBundleIdentifier", "-string",
                 "com.ssafwann.scratch.edge-tests", app / "Contents/Info.plist"], check=True)
 subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", app], check=True)
-run = subprocess.run([app / "Contents/MacOS/Scratch"], env=dict(
-    os.environ, CFFIXED_USER_HOME=str(home), SCRATCH_EDGE_DATABASE=str(root / "fixture.sqlite")),
-    timeout=30, text=True, stdout=subprocess.PIPE, check=True)
-print(run.stdout, end="")
-lines = [line for line in run.stdout.splitlines() if line.startswith("EDGE ")]
-if len(lines) != 6 or any(line.startswith("EDGE FAIL") for line in lines):
-    raise SystemExit(1)
+output = root / "probe.stdout"
+errors = root / "probe.stderr"
+output.touch()
+errors.touch()
+try:
+    # Launch as a foreground application so AppKit can really transfer key status.
+    subprocess.run(["open", "-W", "-n", "-a", app, "--stdout", output, "--stderr", errors,
+                    "--env", f"CFFIXED_USER_HOME={home}",
+                    "--env", f"SCRATCH_EDGE_DATABASE={root / 'fixture.sqlite'}"],
+                   timeout=30, check=True)
+except subprocess.TimeoutExpired:
+    # open waits for the application, so a timeout must also stop the fixture.
+    executable = str(app / "Contents/MacOS/Scratch")
+    processes = subprocess.check_output(["ps", "-ax", "-o", "pid=", "-o", "command="], text=True)
+    for process in processes.splitlines():
+        parts = process.strip().split(maxsplit=1)
+        if len(parts) != 2:
+            continue
+        pid, command = parts
+        if command == executable or command.startswith(executable + " "):
+            try:
+                os.kill(int(pid), signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+    raise
+finally:
+    print(errors.read_text(), end="", file=sys.stderr)
+    stdout = output.read_text()
+    print(stdout, end="")
+for prefix, expected in [("EDGE", 8), ("WINDOW", 13)]:
+    lines = [line for line in stdout.splitlines() if line.startswith(prefix + " ")]
+    passed = sum(line.startswith(prefix + " PASS ") for line in lines)
+    if len(lines) != expected or passed != expected:
+        raise SystemExit(f"{prefix}: expected {expected} passing checks, got {passed} of {len(lines)}")
 PY
