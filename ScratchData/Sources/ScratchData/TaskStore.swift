@@ -107,12 +107,12 @@ public final class TaskStore: Sendable {
         try database.write { db in
             let task = try Self.task(id, db: db)
             let completed = !task.isCompleted
-            if completed, task.indentLevel == 0 {
+            if task.indentLevel == 0 {
                 let end = try Self.lastGroupPosition(for: task, db: db)
                 try db.execute(sql: """
-                    UPDATE tasks SET isCompleted = 1
-                    WHERE listID = ? AND position BETWEEN ? AND ? AND isCompleted = 0
-                    """, arguments: [task.listID, task.position, end])
+                    UPDATE tasks SET isCompleted = ?
+                    WHERE listID = ? AND position BETWEEN ? AND ? AND isCompleted != ?
+                    """, arguments: [completed, task.listID, task.position, end, completed])
             } else {
                 try Self.setCompletion(completed, of: id, db: db)
             }

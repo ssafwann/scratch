@@ -39,7 +39,7 @@ struct TaskStoreTests {
         #expect(throws: TaskStoreError.listNotFound) { try store.addTask("Missing list", to: 7) }
     }
 
-    @Test func completingAParentCompletesSubtasksAndReopeningAChildReopensItsParent() throws {
+    @Test func togglingAParentUpdatesSubtasksAndReopeningAChildReopensItsParent() throws {
         let store = try TaskStore()
         let parent = try store.addTask("Parent", to: 1)
         let first = try store.addTask("First", to: 1, parentID: parent.id)
@@ -51,11 +51,13 @@ struct TaskStoreTests {
         try store.toggleTask(first.id)
         #expect(try store.tasks(in: 1).map(\.isCompleted) == [false, false, true, false])
         try store.toggleTask(parent.id)
+        let unrelated = try #require(store.tasks(in: 1).last)
+        try store.toggleTask(unrelated.id)
         try store.toggleTask(parent.id)
-        #expect(try store.tasks(in: 1).map(\.isCompleted) == [false, true, true, false])
+        #expect(try store.tasks(in: 1).map(\.isCompleted) == [false, false, false, true])
         try store.toggleTask(parent.id)
         try store.addTask("New child", to: 1, parentID: parent.id)
-        #expect(try store.tasks(in: 1).map(\.isCompleted) == [false, true, true, false, false])
+        #expect(try store.tasks(in: 1).map(\.isCompleted) == [false, true, true, false, true])
     }
 
     @Test func reordersAndMovesTheWholeParentGroupBetweenLists() throws {
