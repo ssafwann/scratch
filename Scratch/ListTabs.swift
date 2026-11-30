@@ -3,19 +3,20 @@ import SwiftUI
 struct ListTabs<CountPill: View>: View {
     private static var tabWidth: CGFloat { 14 }
     private static var hoverAnimation: Animation { .easeInOut(duration: 0.12) }
-    private static var focusAnimation: Animation { .easeInOut(duration: 0.18) }
 
     let note: NoteTasks
     let palette: NotePalette
     let isFocused: Bool
+    let showsTabs: Bool
     let countPill: CountPill
     let toggleCollapse: () -> Void
+    let reportTitleFrame: (CGRect) -> Void
 
     @State private var hoveredIndex: Int?
     @Environment(TaskDrag.self) private var drag
 
     private var previewIndex: Int? {
-        guard isFocused else { return nil }
+        guard isFocused, showsTabs else { return nil }
         if let targetListID = drag.targetListID {
             return note.lists.firstIndex { $0.id == targetListID }
         }
@@ -29,19 +30,20 @@ struct ListTabs<CountPill: View>: View {
                 .foregroundStyle(palette.ink)
                 .lineLimit(1)
                 .truncationMode(.tail)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TaskDrag.coordinateSpace)) }
+                    action: { reportTitleFrame($0) }
                 .frame(maxWidth: .infinity, alignment: .leading)
             ZStack(alignment: .trailing) {
                 dots
-                    .opacity(isFocused ? 1 : 0)
-                    .allowsHitTesting(isFocused)
-                    .accessibilityHidden(!isFocused)
+                    .opacity(showsTabs ? 1 : 0)
+                    .allowsHitTesting(isFocused && showsTabs)
+                    .accessibilityHidden(!isFocused || !showsTabs)
                 countPill
-                    .opacity(isFocused ? 0 : 1)
-                    .accessibilityHidden(isFocused)
+                    .opacity(showsTabs ? 0 : 1)
+                    .accessibilityHidden(showsTabs)
                     .allowsHitTesting(false)
             }
             .fixedSize()
-            .animation(Self.focusAnimation, value: isFocused)
         }
         .onChange(of: isFocused) { _, focused in
             if !focused { hoveredIndex = nil }
@@ -56,7 +58,7 @@ struct ListTabs<CountPill: View>: View {
         }
         .contentShape(Rectangle())
         .onContinuousHover { phase in
-            guard isFocused else { return }
+            guard isFocused, showsTabs else { return }
             switch phase {
             case .active(let location):
                 let index = Int(floor(location.x / Self.tabWidth))

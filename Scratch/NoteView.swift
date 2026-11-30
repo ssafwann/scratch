@@ -29,6 +29,8 @@ final class NotePresentation: ObservableObject {
     @Published var isPinned: Bool
 
     let taskDrag = TaskDrag()
+    var titleFrame = CGRect.null
+    var toolbarDragFrame = CGRect.null
 
     init(isPinned: Bool) {
         self.isPinned = isPinned
@@ -88,13 +90,11 @@ private struct NoteContent: View, Animatable {
         set { darkness = newValue }
     }
 
-    @Environment(\.displayScale) private var displayScale
     @State private var drafts: [Int64: String] = [:]
     @State private var footerFocusRequest = 0
 
     private var drag: TaskDrag { presentation.taskDrag }
 
-    private let noteShape = RoundedRectangle(cornerRadius: 11)
     private let borderWidth: CGFloat = 1
     private let separatorHeight: CGFloat = 0.5
     // Keep the drawn corners inside AppKit's larger corner clip.
@@ -115,12 +115,15 @@ private struct NoteContent: View, Animatable {
                 ? (presentation.showsEdges ? 0 : layout.bottom)
                 : max(0, geometry.size.height - collapsedTop - NotePresentation.collapsedHeight)
             let inset = presentation.showsTasks ? panelInset : NotePresentation.collapsedInset
+            let outline = NoteOutline(top: hiddenTop, bottom: hiddenBottom, padding: inset)
+            let taskHeight = max(0, geometry.size.height - topSpace - NotePresentation.headerHeight + 1 - layout.bottom)
 
-            // The window reserves these slots before the reveal. Only the mask and the
-            // controls animate, so the title and the scroll view keep their coordinates.
+            // Animate the edge strips separately so the checklist keeps a stable clip
+            // during a focus reveal.
             VStack(spacing: 0) {
                 VStack(spacing: 0) {
                     toolbarSlot(height: topSpace)
+                        .clipShape(NoteEdgeClip(top: hiddenTop + inset))
                     header
                 }
                 .background {
@@ -130,24 +133,20 @@ private struct NoteContent: View, Animatable {
                         .allowsHitTesting(!presentation.isCollapsed)
                 }
                 taskList
+                    .transaction { transaction in
+                        if transaction[NoteRevealTransitionKey.self] { transaction.animation = nil }
+                    }
                     .frame(height: layout.isCompact ? 0 : nil, alignment: .top)
-                    .clipped()
+                    .clipShape(NoteEdgeClip(bottom: presentation.showsTasks ? 0 : taskHeight,
+                                            minimumBottom: presentation.showsEdges ? 0 : inset))
                     .padding(.top, layout.isCompact ? 0 : -1)
                 footerSlot(height: layout.bottom)
+                    .clipShape(NoteEdgeClip(bottom: hiddenBottom + inset))
             }
-            .background(palette.paper)
-            .mask {
-                noteShape
-                    .padding(.top, hiddenTop)
-                    .padding(.bottom, hiddenBottom)
-                    .padding(inset)
-            }
+            .background { outline.fill(palette.paper) }
             .overlay {
-                noteShape
+                outline
                     .strokeBorder(palette.accent.opacity(0.22), lineWidth: borderWidth)
-                    .padding(.top, hiddenTop)
-                    .padding(.bottom, hiddenBottom)
-                    .padding(inset)
                     .allowsHitTesting(false)
             }
         }
@@ -197,30 +196,24 @@ private struct NoteContent: View, Animatable {
     }
 
     private var separator: some View {
-        Rectangle()
-            .fill(palette.accent.opacity(0.22))
-            .frame(height: 1 / displayScale)
-            .allowsHitTesting(false)
+        NoteSeparator(accent: palette.accent)
     }
 
     private func toolbarSlot(height: CGFloat) -> some View {
-        let visibleHeight = presentation.showsEdges ? height : NotePresentation.toolbarRestHeight
-        return Color.clear
+        Color.clear
             .frame(height: height)
             .overlay(alignment: .bottom) {
                 NoteToolbar(note: note, palette: palette, isDark: isDark,
                             isPinned: presentation.isPinned,
                             toggleAppearance: toggleAppearance,
-                            toggleCollapse: toggleCollapse, togglePin: togglePin, close: close)
+                            toggleCollapse: toggleCollapse, togglePin: togglePin, close: close,
+                            reportDragFrame: { presentation.toolbarDragFrame = $0 })
                     .frame(height: NotePresentation.toolbarRowHeight)
                     .padding(.top, NotePresentation.toolbarTopPadding)
-                    .frame(height: visibleHeight, alignment: .bottom)
-                    .clipped()
                     .opacity(presentation.showsEdges ? 1 : 0)
                     .allowsHitTesting(controlsInteractive)
                     .accessibilityHidden(!controlsInteractive)
             }
-            .clipped()
     }
 
     private func footerSlot(height: CGFloat) -> some View {
@@ -233,8 +226,7 @@ private struct NoteContent: View, Animatable {
                     .overlay(alignment: .top) {
                         separator.padding(.horizontal, NotePresentation.contentPadding)
                     }
-                    .frame(height: presentation.showsEdges ? height : 0, alignment: .top)
-                    .clipped()
+                    .frame(height: height, alignment: .top)
                     .opacity(presentation.showsEdges ? 1 : 0)
                     .allowsHitTesting(controlsInteractive)
                     .accessibilityHidden(!controlsInteractive)
@@ -264,7 +256,9 @@ private struct NoteContent: View, Animatable {
                 .accessibilityAction(.default, toggleCollapse)
             } else {
                 ListTabs(note: note, palette: palette, isFocused: presentation.isFocused,
-                         countPill: remainingPill, toggleCollapse: toggleCollapse)
+                         showsTabs: presentation.showsEdges,
+                         countPill: remainingPill, toggleCollapse: toggleCollapse,
+                         reportTitleFrame: { presentation.titleFrame = $0 })
             }
         }
         .padding(.horizontal, NotePresentation.contentPadding + insetAdjustment)
@@ -321,6 +315,63 @@ private struct NoteContent: View, Animatable {
         }
         .padding(.top, separatorHeight)
         .padding(.horizontal, NotePresentation.contentPadding)
+    }
+}
+
+struct NoteRevealTransitionKey: TransactionKey {
+    static let defaultValue = false
+}
+
+private struct NoteOutline: InsettableShape {
+    var top: CGFloat
+    var bottom: CGFloat
+    var padding: CGFloat
+    var strokeInset: CGFloat = 0
+
+    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, CGFloat> {
+        get { .init(.init(top, bottom), padding) }
+        set { (top, bottom, padding) = (newValue.first.first, newValue.first.second, newValue.second) }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let bounds = rect.insetBy(dx: padding + strokeInset, dy: padding + strokeInset)
+        let outline = CGRect(x: bounds.minX, y: bounds.minY + top, width: bounds.width,
+                             height: max(0, bounds.height - top - bottom))
+        return RoundedRectangle(cornerRadius: 11 - strokeInset).path(in: outline)
+    }
+
+    func inset(by amount: CGFloat) -> Self {
+        var outline = self
+        outline.strokeInset += amount
+        return outline
+    }
+}
+
+private struct NoteEdgeClip: Shape {
+    var top: CGFloat = 0
+    var bottom: CGFloat = 0
+    var minimumBottom: CGFloat = 0
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { .init(top, bottom) }
+        set { (top, bottom) = (newValue.first, newValue.second) }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        Path(CGRect(x: rect.minX, y: rect.minY + top, width: rect.width,
+                    height: max(0, rect.height - top - max(bottom, minimumBottom))))
+    }
+}
+
+private struct NoteSeparator: View {
+    @Environment(\.displayScale) private var displayScale
+    let accent: Color
+
+    var body: some View {
+        Rectangle()
+            .fill(accent.opacity(0.22))
+            .frame(height: 1 / displayScale)
+            .allowsHitTesting(false)
     }
 }
 
