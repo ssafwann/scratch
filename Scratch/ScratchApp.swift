@@ -41,6 +41,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         note?.savePendingFrame()
     }
 
+    func applicationDidResignActive(_ notification: Notification) {
+        note?.applicationDidResignActive()
+    }
+
     private func installMainMenu() {
         let mainMenu = NSMenu()
         let appItem = NSMenuItem()
