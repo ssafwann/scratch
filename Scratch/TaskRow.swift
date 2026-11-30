@@ -48,6 +48,9 @@ struct TaskRow: View {
                     note.finishEditing()
                 }
                 .offset(y: Self.firstLineOpticalOffset)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TaskDrag.coordinateSpace)) } action: {
+                    drag.taskEditorFrame = (task.id, $0)
+                }
             } else {
                 TaskLabel(markdown: rendered, palette: palette, completion: task.isCompleted ? 1 : 0)
                     .animation(completionAnimation, value: task.isCompleted)

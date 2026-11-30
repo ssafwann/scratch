@@ -9,12 +9,14 @@ final class NotePanel: NSPanel {
     var isAdjustingNoteFrame = false
     var isCompact = false
     var onCompactDoubleClick: (() -> Void)?
+    var taskEditDismissal: ((NSPoint) -> (() -> Void)?)?
     private struct CompactDrag {
         let start: NSPoint
         let origin: NSPoint
         var didMove = false
     }
     private var compactDrag: CompactDrag?
+    private var dismissAfterClick: (() -> Void)?
 
     override func sendEvent(_ event: NSEvent) {
         if isCompact {
@@ -45,6 +47,21 @@ final class NotePanel: NSPanel {
             default:
                 break
             }
+        }
+        switch event.type {
+        case .leftMouseDown:
+            dismissAfterClick = taskEditDismissal?(event.locationInWindow)
+        case .leftMouseDragged:
+            dismissAfterClick = nil
+        case .leftMouseUp:
+            let dismiss = dismissAfterClick
+            dismissAfterClick = nil
+            super.sendEvent(event)
+            // Let the clicked control receive the event before its row may move.
+            if let dismiss { DispatchQueue.main.async { dismiss() } }
+            return
+        default:
+            break
         }
         super.sendEvent(event)
     }
@@ -109,6 +126,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         panel.backgroundColor = .clear
         panel.hasShadow = false
         panel.onCompactDoubleClick = { [weak self] in self?.toggleCollapse() }
+        panel.taskEditDismissal = { [weak self] point in self?.taskEditDismissal(at: point) }
 
         let hostingView = NSHostingView(rootView: NoteView(
             presentation: presentation,
@@ -183,6 +201,17 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         presentation.isPinned.toggle()
         window?.level = presentation.isPinned ? .floating : .normal
         defaults.set(presentation.isPinned, forKey: Self.pinnedKey)
+    }
+
+    private func taskEditDismissal(at windowPoint: NSPoint) -> (() -> Void)? {
+        guard let id = note.editingTaskID, let view = window?.contentView else { return nil }
+        let point = view.convert(windowPoint, from: nil)
+        let viewPoint = CGPoint(x: point.x, y: view.isFlipped ? point.y : view.bounds.height - point.y)
+        guard !presentation.taskDrag.containsEditingPoint(viewPoint, for: id) else { return nil }
+        return { [weak note] in
+            guard let note, note.editingTaskID == id else { return }
+            note.finishEditing()
+        }
     }
 
     private func saveFrame() {
