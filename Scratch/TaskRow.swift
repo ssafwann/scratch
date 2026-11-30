@@ -6,9 +6,11 @@ struct TaskRow: View {
     static let checkboxSize: CGFloat = 15
     static let leadingIconColumnWidth = checkboxSize + TaskActionIcon.textGap
     private static let firstLineOpticalOffset: CGFloat = 1
+    private static let parsedTextBudget = 512 * 1024
     private static let parsedText: NSCache<NSString, ParsedTaskText> = {
         let cache = NSCache<NSString, ParsedTaskText>()
         cache.countLimit = 512
+        cache.totalCostLimit = parsedTextBudget
         return cache
     }()
 
@@ -37,7 +39,8 @@ struct TaskRow: View {
         var text = (try? AttributedString(
             markdown: task.text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         )) ?? AttributedString(task.text)
-        for run in Array(text.runs) {
+        let runs = Array(text.runs)
+        for run in runs {
             if let intent = run.inlinePresentationIntent {
                 if intent.contains(.code) { text[run.range].font = .system(size: 13, design: .monospaced) }
                 if intent.contains(.strikethrough) { text[run.range].strikethroughStyle = .single }
@@ -46,7 +49,11 @@ struct TaskRow: View {
                 text[run.range].underlineStyle = .single
             }
         }
-        Self.parsedText.setObject(ParsedTaskText(text), forKey: key)
+        // Estimate the source and display strings plus per-run attributes.
+        let cost = key.length * 4 + runs.count * 128
+        if cost <= Self.parsedTextBudget {
+            Self.parsedText.setObject(ParsedTaskText(text), forKey: key, cost: cost)
+        }
         return text
     }
 
@@ -116,19 +123,21 @@ struct TaskRow: View {
     }
 
     private var deleteButton: some View {
-        let visible = isFocused && isHovered && drag.taskID == nil
-        return Button {
-            note.delete(task)
-        } label: {
-            TaskActionIcon(symbol: .delete, palette: palette)
-                .frame(width: 22, height: 20)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Delete task")
-        .opacity(visible ? 1 : 0)
-        .allowsHitTesting(visible)
-        .accessibilityHidden(!visible)
+        Color.clear
+            .frame(width: 22, height: 20)
+            .overlay {
+                if isFocused, isHovered, drag.taskID == nil {
+                    Button {
+                        note.delete(task)
+                    } label: {
+                        TaskActionIcon(symbol: .delete, palette: palette)
+                            .frame(width: 22, height: 20)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Delete task")
+                }
+            }
     }
 
     private func checkbox(label: String) -> some View {

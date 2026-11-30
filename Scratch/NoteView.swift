@@ -92,9 +92,6 @@ private struct NoteContent: View, Animatable {
         set { darkness = newValue }
     }
 
-    @State private var drafts: [Int64: String] = [:]
-    @State private var footerFocusRequest = 0
-
     private var drag: TaskDrag { presentation.taskDrag }
 
     private let borderWidth: CGFloat = 1
@@ -184,7 +181,7 @@ private struct NoteContent: View, Animatable {
     }
 
     private var taskList: some View {
-        NoteScrollView(accent: palette.accent) {
+        NoteScrollView(accent: palette.accent, isCompact: presentation.windowLayout.isCompact) {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(note.visibleGroups) { group in
                     TaskGroupView(group: group, note: note, palette: palette, isFocused: presentation.isFocused)
@@ -247,7 +244,8 @@ private struct NoteContent: View, Animatable {
         Color.clear
             .frame(height: height)
             .overlay(alignment: .top) {
-                footer
+                NoteTaskFooter(note: note, palette: palette, isInteractive: controlsInteractive,
+                               bottomInset: panelInset + borderWidth, separatorHeight: separatorHeight)
                     .fixedSize(horizontal: false, vertical: true)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { resizeFooter($0) }
                     .overlay(alignment: .top) {
@@ -297,14 +295,30 @@ private struct NoteContent: View, Animatable {
         return NoteCountBadge(title: Text(remaining, format: .number), palette: palette)
             .accessibilityLabel("\(remaining) uncompleted tasks")
     }
+}
 
-    private var footer: some View {
+private struct NoteTaskFooter: View {
+    let note: NoteTasks
+    let palette: NotePalette
+    let isInteractive: Bool
+    let bottomInset: CGFloat
+    let separatorHeight: CGFloat
+
+    @State private var drafts: [Int64: String] = [:]
+    @State private var footerFocusRequest = 0
+
+    var body: some View {
         let actionHeight: CGFloat = 24
-        let bottomInset = panelInset + borderWidth
         let verticalPadding = (NotePresentation.footerHeight - separatorHeight - actionHeight - bottomInset) / 2
         let opticalOffset: CGFloat = 1
         let listID = note.list.id
-        let draft = Binding(get: { drafts[listID, default: ""] }, set: { drafts[listID] = $0 })
+        let draft = Binding(get: { drafts[listID, default: ""] }, set: { text in
+            if text.isEmpty {
+                drafts.removeValue(forKey: listID)
+            } else {
+                drafts[listID] = text
+            }
+        })
         let hasDraft = !draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let submit = {
             guard note.finishRenaming(), note.finishEditing(), note.add(draft.wrappedValue) else { return }
@@ -322,7 +336,7 @@ private struct NoteContent: View, Animatable {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Add task")
-                TaskTextField(placeholder: "Add task…", text: draft, palette: palette, isEnabled: controlsInteractive,
+                TaskTextField(placeholder: "Add task…", text: draft, palette: palette, isEnabled: isInteractive,
                               focusRequest: footerFocusRequest, drawsPlaceholderInEditor: true, submit: submit)
                     .padding(.top, (actionHeight - TaskTextField.minimumMultilineHeight) / 2)
                     // Keep the former prompt baseline when using the editor's glyph layout.
