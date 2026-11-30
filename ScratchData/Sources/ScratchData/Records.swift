@@ -13,7 +13,7 @@ public struct NoteTask: Identifiable, Decodable, FetchableRecord, TableRecord, E
     public let text: String
     public let isCompleted: Bool
     public let position: Int
-    public internal(set) var indentLevel: Int
+    public let indentLevel: Int
 }
 
 extension NoteTask {
