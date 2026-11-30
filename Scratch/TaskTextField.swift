@@ -2,6 +2,8 @@ import AppKit
 import SwiftUI
 
 struct TaskTextField: View {
+    static let minimumMultilineHeight: CGFloat = 19
+
     let placeholder: String
     @Binding var text: String
     let palette: NotePalette
@@ -108,7 +110,9 @@ private struct Editor: NSViewRepresentable {
         )
         let editor = nsView.documentView as? NSTextView
         let lineHeight = editor?.layoutManager?.defaultLineHeight(for: font) ?? fontSize + 3
-        return CGSize(width: width, height: min(max(ceil(bounds.height) + 2, 19), ceil(lineHeight) * 4 + 2))
+        return CGSize(width: width,
+                      height: min(max(ceil(bounds.height) + 2, TaskTextField.minimumMultilineHeight),
+                                  ceil(lineHeight) * 4 + 2))
     }
 
     func makeCoordinator() -> Coordinator {

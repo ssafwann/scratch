@@ -50,6 +50,8 @@ struct TaskGroupView: View {
 }
 
 private struct AddSubtaskRow: View {
+    private static let actionHeight: CGFloat = 20
+
     let palette: NotePalette
     let add: (String) -> Bool
 
@@ -59,12 +61,14 @@ private struct AddSubtaskRow: View {
     var body: some View {
         Group {
             if isAdding {
-                HStack(spacing: TaskActionIcon.textGap) {
+                HStack(alignment: .top, spacing: TaskActionIcon.textGap) {
                     addIcon
+                        .frame(height: Self.actionHeight)
                     TaskTextField(placeholder: "Add subtask", text: $text, palette: palette,
                                   autofocus: true, cancel: close) {
                         if add(text) { close() }
                     }
+                    .padding(.top, (Self.actionHeight - TaskTextField.minimumMultilineHeight) / 2)
                 }
             } else {
                 Button {
@@ -75,7 +79,7 @@ private struct AddSubtaskRow: View {
                         Text("Add subtask")
                             .font(.system(size: 13))
                     }
-                    .frame(minHeight: 20)
+                    .frame(minHeight: Self.actionHeight)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
