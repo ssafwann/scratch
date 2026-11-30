@@ -1,7 +1,7 @@
 import ScratchData
 import SwiftUI
 
-private let rowVerticalPadding: CGFloat = 3
+let taskRowVerticalPadding: CGFloat = 3
 
 struct TaskGroupView: View {
     let group: NoteTasks.TaskGroup
@@ -26,17 +26,52 @@ struct TaskGroupView: View {
                 }
             }
         }
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TaskDrag.coordinateSpace)) } action: {
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TaskDrag.layoutSpace)) } action: {
             drag.setGroupFrame($0, for: group.id)
         }
     }
 
     private func row(_ task: NoteTask) -> some View {
         TaskRow(task: task, note: note, palette: palette, isFocused: isFocused)
-            .padding(.vertical, rowVerticalPadding)
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TaskDrag.coordinateSpace)) } action: {
-                drag.rowFrames[task.id] = $0
+            .padding(.vertical, taskRowVerticalPadding)
+            .modifier(TaskDragRowPlacement(drag: drag, id: task.id))
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TaskDrag.layoutSpace)) } action: {
+                drag.setRowFrame($0, for: task.id)
             }
+    }
+}
+
+private struct TaskDragRowPlacement: ViewModifier {
+    let drag: TaskDrag
+    let id: Int64
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let offset = drag.rowOffset(for: id)
+        let isLifted = drag.lift?.rowIDs.contains(id) == true
+        let isDragging = drag.lift != nil
+        let animate = !reduceMotion && !drag.isEdgeScrolling && isDragging
+        content
+            .opacity(isLifted ? 0 : 1)
+            .modifier(TaskDragRowOffset(offset: offset, isDragging: isDragging))
+            .animation(animate ? .easeOut(duration: 0.14) : nil, value: offset)
+    }
+}
+
+private struct TaskDragRowOffset: ViewModifier, Animatable {
+    nonisolated var offset: CGFloat
+    let isDragging: Bool
+
+    nonisolated var animatableData: CGFloat {
+        get { offset }
+        set { offset = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        // Move the whole row together, including text that suppresses its own animations.
+        content.offset(y: offset).transaction {
+            if isDragging { $0.animation = nil }
+        }
     }
 }
 
@@ -79,7 +114,7 @@ private struct AddSubtaskRow: View {
         .foregroundStyle(palette.composerTint)
         .padding(.leading, TaskRow.subtaskIndent)
         .padding(.trailing, 22)
-        .padding(.vertical, rowVerticalPadding)
+        .padding(.vertical, taskRowVerticalPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 

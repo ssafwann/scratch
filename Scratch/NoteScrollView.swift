@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 private let noteScrollCoordinateSpace = "note scroll viewport"
@@ -10,10 +11,16 @@ struct NoteScrollView<Content: View>: View {
     @State private var isHovered = false
     @State private var isScrolling = false
     @State private var scrollUpdate = 0
+    @State private var edgeScroller = ChecklistEdgeScroller()
+    @Environment(TaskDrag.self) private var drag
 
     var body: some View {
         ScrollView {
             content()
+                .background {
+                    ScrollViewProbe(scroller: edgeScroller)
+                        .allowsHitTesting(false)
+                }
                 .onGeometryChange(for: CGRect.self) {
                     $0.frame(in: .named(noteScrollCoordinateSpace))
                 } action: { frame in
@@ -27,6 +34,12 @@ struct NoteScrollView<Content: View>: View {
         .coordinateSpace(name: noteScrollCoordinateSpace)
         .scrollIndicators(.never)
         .onHover { isHovered = $0 }
+        .task(id: drag.isEdgeScrolling) {
+            while drag.isEdgeScrolling, !Task.isCancelled {
+                edgeScroller.scroll(by: drag.edgeScrollStep)
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+        }
         .task(id: scrollUpdate) {
             guard scrollUpdate > 0 else { return }
             try? await Task.sleep(for: .milliseconds(650))
@@ -56,5 +69,32 @@ struct NoteScrollView<Content: View>: View {
                 .opacity(isHovered || isScrolling ? 1 : 0)
                 .animation(.easeOut(duration: 0.12), value: isHovered || isScrolling)
         }
+    }
+}
+
+private struct ScrollViewProbe: NSViewRepresentable {
+    let scroller: ChecklistEdgeScroller
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        scroller.view = view
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {}
+}
+
+@MainActor
+private final class ChecklistEdgeScroller {
+    weak var view: NSView?
+
+    func scroll(by delta: CGFloat) {
+        guard let scrollView = view?.enclosingScrollView else { return }
+        let clip = scrollView.contentView
+        let bounds = clip.bounds
+        let target = clip.constrainBoundsRect(bounds.offsetBy(dx: 0, dy: clip.isFlipped ? delta : -delta))
+        guard target.origin != bounds.origin else { return }
+        clip.scroll(to: target.origin)
+        scrollView.reflectScrolledClipView(clip)
     }
 }

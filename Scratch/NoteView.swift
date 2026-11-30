@@ -152,6 +152,9 @@ private struct NoteContent: View, Animatable {
                     .allowsHitTesting(false)
             }
         }
+        .overlay(alignment: .topLeading) {
+            FloatingTaskPreview(drag: drag, note: note, palette: palette)
+        }
         .overlayPreferenceValue(ChecklistOptionsAnchor.self) { anchor in
             if let anchor, controlsInteractive, presentation.showsChecklistOptions {
                 ChecklistOptionsOverlay(anchor: anchor, note: note, palette: palette) {
@@ -193,12 +196,18 @@ private struct NoteContent: View, Animatable {
             // Keep the gap after the final row inside the scrollable content.
             .padding(.bottom, 12.5 + (presentation.showsEdges ? 0 : panelInset))
             .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .topLeading) {
+                TaskDropPlaceholder(drag: drag, accent: palette.accent)
+            }
+            .coordinateSpace(name: TaskDrag.layoutSpace)
+            .onGeometryChange(for: CGPoint.self) { $0.frame(in: .named(TaskDrag.coordinateSpace)).origin } action: {
+                drag.setLayoutOrigin($0, note: note)
+            }
         }
         .id(note.list.id)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TaskDrag.coordinateSpace)) } action: {
             drag.viewport = $0
         }
-        .overlay { TaskDropMarker(drag: drag, accent: palette.accent) }
         .padding(.top, 8 + separatorHeight)
         .overlay(alignment: .top) {
             separator
@@ -389,26 +398,6 @@ private struct NoteSeparator: View {
             .fill(accent.opacity(0.22))
             .frame(height: 1 / displayScale)
             .allowsHitTesting(false)
-    }
-}
-
-private struct TaskDropMarker: View {
-    let drag: TaskDrag
-    let accent: Color
-
-    var body: some View {
-        let frame = drag.indicatorFrame
-        GeometryReader { _ in
-            if let frame {
-                Capsule()
-                    .fill(accent)
-                    .frame(width: frame.width, height: frame.height)
-                    .offset(x: frame.minX, y: frame.minY)
-            }
-        }
-        .clipped()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }
 

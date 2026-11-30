@@ -2,7 +2,7 @@ import ScratchData
 import SwiftUI
 
 struct TaskRow: View {
-    static let subtaskIndent: CGFloat = 24
+    nonisolated static let subtaskIndent: CGFloat = 24
     static let checkboxSize: CGFloat = 15
     static let leadingIconColumnWidth = checkboxSize + TaskActionIcon.textGap
     private static let firstLineOpticalOffset: CGFloat = 1
@@ -19,12 +19,15 @@ struct TaskRow: View {
 
     @State private var isHovered = false
     @State private var isCheckboxHovered = false
+    @GestureState private var isDragging = false
     @Environment(TaskDrag.self) private var drag
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var completionAnimation: Animation? {
         reduceMotion ? nil : .easeInOut(duration: 0.15)
     }
+
+    private var isLifted: Bool { drag.lift?.rowIDs.contains(task.id) == true }
 
     private var markdown: AttributedString {
         let key = task.text as NSString
@@ -65,16 +68,17 @@ struct TaskRow: View {
                     .padding(.top, 1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .offset(y: Self.firstLineOpticalOffset)
-                    .onTapGesture { note.beginEditing(task) }
                     .simultaneousGesture(
                         DragGesture(minimumDistance: 6, coordinateSpace: .named(TaskDrag.coordinateSpace))
+                            .updating($isDragging) { _, active, _ in active = true }
                             .onChanged { value in
                                 guard isFocused else { return }
-                                drag.update(task: task, at: value.location, note: note)
+                                drag.update(task: task, from: value.startLocation, at: value.location, note: note)
                             }
                             .onEnded { value in
-                                drag.finish(at: value.location, note: note)
+                                drag.finish(taskID: task.id, at: value.location, note: note)
                             }
+                            .exclusively(before: TapGesture().onEnded { note.beginEditing(task) })
                     )
                     .accessibilityActions {
                         if isFocused {
@@ -82,6 +86,7 @@ struct TaskRow: View {
                             Button("Delete task") { note.delete(task) }
                         }
                     }
+                    .accessibilityHidden(isLifted)
             }
             Button {
                 note.delete(task)
@@ -99,7 +104,14 @@ struct TaskRow: View {
         .padding(.leading, task.indentLevel == 1 ? Self.subtaskIndent : 0)
         .contentShape(Rectangle())
         .onHover { isHovered = $0 }
-        .opacity(drag.taskID == task.id ? 0.4 : 1)
+        .onChange(of: isDragging) { _, active in
+            guard !active, drag.taskID == task.id else { return }
+            // A cancelled gesture has no onEnded callback. Give a normal drop
+            // a chance to commit before clearing its presentation.
+            Task { @MainActor in
+                if !isDragging, drag.taskID == task.id { drag.cancel() }
+            }
+        }
     }
 
     private func checkbox(label: String) -> some View {
@@ -119,6 +131,7 @@ struct TaskRow: View {
         .accessibilityLabel(label)
         .accessibilityValue(task.isCompleted ? "Completed" : "Uncompleted")
         .accessibilityHint(task.isCompleted ? "Mark uncompleted" : "Mark completed")
+        .accessibilityHidden(isLifted)
     }
 }
 
