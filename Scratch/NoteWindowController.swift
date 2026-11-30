@@ -676,3 +676,29 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         NSSize(width: max(size.width, minimumSize.width), height: max(size.height, minimumSize.height))
     }
 }
+
+#if SCRATCH_APPKIT_TESTS
+// The foreground AppKit fixture drives controller inputs at exact transition stages.
+extension NoteWindowController {
+    var edgeNote: NoteTasks { note }
+    var edgePresentation: NotePresentation { presentation }
+    var edgeIsTransitioning: Bool { isTransitioning }
+    var edgeIsMovingWindow: Bool { isMovingWindow }
+    var edgeFooterHeight: CGFloat { footerHeight }
+    var edgeSavedFrame: NSRect? { defaults.string(forKey: Self.frameKey).map(NSRectFromString) }
+
+    func edgeApplyFocusImmediately(_ focused: Bool) { applyFocusImmediately(focused) }
+    func edgeSetFocused(_ focused: Bool) { setFocused(focused) }
+    func edgeToggleCollapse() { toggleCollapse() }
+    func edgeResizeFooter(to height: CGFloat) { resizeFooter(to: height) }
+    func edgeSaveFrame() { saveFrame() }
+}
+
+extension NotePanel {
+    var edgeDragIsIdle: Bool {
+        pointerDrag == nil && pendingDragMove == nil && dragDisplayLink == nil
+    }
+
+    var edgeDragDidMove: Bool { pointerDrag?.didMove == true }
+}
+#endif

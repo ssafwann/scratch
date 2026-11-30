@@ -1,4 +1,4 @@
-
+import AppKit
 import ScratchData
 
 extension NoteWindowController {
@@ -7,13 +7,13 @@ extension NoteWindowController {
         func wait(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
         func result(_ name: String, _ ok: Bool) { print("EDGE \(ok ? "PASS" : "FAIL") \(name)") }
         await wait(450)
-        applyFocusImmediately(true)
-        let firstID = note.list.id
-        let secondID = note.lists[1].id
-        note.saveDraft("draft in list one", for: DraftKey(.newTask, firstID))
-        note.saveDraft("draft in list two", for: DraftKey(.newTask, secondID))
+        edgeApplyFocusImmediately(true)
+        let firstID = edgeNote.list.id
+        let secondID = edgeNote.lists[1].id
+        edgeNote.saveDraft("draft in list one", for: DraftKey(.newTask, firstID))
+        edgeNote.saveDraft("draft in list two", for: DraftKey(.newTask, secondID))
         await wait(250)
-        applyFocusImmediately(true)
+        edgeApplyFocusImmediately(true)
         await wait(200)
         if let editor = EdgeEditorProbe.footer,
            let enter = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
@@ -22,44 +22,44 @@ extension NoteWindowController {
             selectList(at: 1)
             editor.keyDown(with: enter)
             result("outgoing footer callback can neither add to nor clear the destination",
-                   note.tasks.isEmpty && note.draft(for: DraftKey(.newTask, secondID)) == "draft in list two")
-            result("outgoing list's draft stays intact", note.draft(for: DraftKey(.newTask, firstID)) == "draft in list one")
-            note.saveDraft("only once", for: DraftKey(.newTask, secondID))
+                   edgeNote.tasks.isEmpty && edgeNote.draft(for: DraftKey(.newTask, secondID)) == "draft in list two")
+            result("outgoing list's draft stays intact", edgeNote.draft(for: DraftKey(.newTask, firstID)) == "draft in list one")
+            edgeNote.saveDraft("only once", for: DraftKey(.newTask, secondID))
             await wait(200)
             if let current = EdgeEditorProbe.footer {
-                let before = note.tasks.count
+                let before = edgeNote.tasks.count
                 current.keyDown(with: enter)
                 current.keyDown(with: enter)
-                result("repeated Return adds one task", note.tasks.count == before + 1)
+                result("repeated Return adds one task", edgeNote.tasks.count == before + 1)
             }
         } else { result("footer attached to window", false) }
 
-        if let parent = note.tasks.first {
+        if let parent = edgeNote.tasks.first {
             let key = DraftKey(.newSubtask, parent.id)
-            note.saveDraft("subtask draft", for: key)
+            edgeNote.saveDraft("subtask draft", for: key)
             selectList(at: 0)
-            let submittedToWrongList = note.submitDraft(key)
+            let submittedToWrongList = edgeNote.submitDraft(key)
             result("outgoing subtask draft remains on its parent",
-                   !submittedToWrongList && note.tasks.isEmpty && note.draft(for: key) == "subtask draft")
+                   !submittedToWrongList && edgeNote.tasks.isEmpty && edgeNote.draft(for: key) == "subtask draft")
             selectList(at: 1)
-            let submitted = note.submitDraft(key)
-            let submittedAgain = note.submitDraft(key)
+            let submitted = edgeNote.submitDraft(key)
+            let submittedAgain = edgeNote.submitDraft(key)
             result("subtask draft submits once on its own list",
-                   submitted && !submittedAgain && note.draft(for: key) == nil
-                   && note.tasks.filter { $0.text == "subtask draft" && $0.indentLevel == 1 }.count == 1)
+                   submitted && !submittedAgain && edgeNote.draft(for: key) == nil
+                   && edgeNote.tasks.filter { $0.text == "subtask draft" && $0.indentLevel == 1 }.count == 1)
         } else { result("subtask test has a parent", false) }
 
         for i in 0..<40 {
-            toggleCollapse()
-            setFocused(i % 2 == 0)
+            edgeToggleCollapse()
+            edgeSetFocused(i % 2 == 0)
             selectList(at: i % 6)
         }
         await wait(450)
         result("rapid transitions settle in expanded layout",
-               !isTransitioning && !presentation.isCollapsed && !presentation.windowLayout.isCompact
-               && presentation.showsEdges == presentation.isFocused)
+               !edgeIsTransitioning && !edgePresentation.isCollapsed && !edgePresentation.windowLayout.isCompact
+               && edgePresentation.showsEdges == edgePresentation.isFocused)
 
-        applyFocusImmediately(true)
+        edgeApplyFocusImmediately(true)
         let originalDragRegion = panel.dragRegion
         panel.dragRegion = { _ in .header }
         for (type, point) in [(NSEvent.EventType.leftMouseDown, CGPoint(x: 100, y: 100)),
@@ -70,11 +70,11 @@ extension NoteWindowController {
                 panel.sendEvent(event)
             }
         }
-        result("interrupted window drag starts", isMovingWindow)
+        result("interrupted window drag starts", edgeIsMovingWindow)
         applicationDidResignActive()
         await wait(350)
         result("deactivation without mouse-up releases drag and hides controls",
-               !isMovingWindow && !presentation.isFocused && !presentation.showsEdges)
+               !edgeIsMovingWindow && !edgePresentation.isFocused && !edgePresentation.showsEdges)
         panel.dragRegion = originalDragRegion
         await runWindowStateAudit()
         fflush(nil)

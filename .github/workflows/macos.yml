@@ -1,0 +1,31 @@
+name: macOS checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: macos-26
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Test storage
+        run: swift test --package-path ScratchData
+      - name: Build the universal Release app
+        run: |
+          xcodebuild -project Scratch.xcodeproj -scheme Scratch -configuration Release \
+            -destination 'generic/platform=macOS' -derivedDataPath DerivedData/CI \
+            -onlyUsePackageVersionsFromResolvedFile -quiet build
+          lipo -verify_arch arm64 x86_64 DerivedData/CI/Build/Products/Release/Scratch.app/Contents/MacOS/Scratch
+      - name: Build the foreground AppKit fixture
+        run: |
+          xcodebuild -project Scratch.xcodeproj -scheme ScratchAppKitTests -configuration Release \
+            -destination "platform=macOS,arch=$(uname -m)" -derivedDataPath DerivedData/CI \
+            -onlyUsePackageVersionsFromResolvedFile -quiet build

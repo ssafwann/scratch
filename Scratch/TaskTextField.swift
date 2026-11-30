@@ -54,6 +54,9 @@ private struct Editor: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSScrollView {
         let editor = TaskEditor()
+#if SCRATCH_APPKIT_TESTS
+        if context.environment.edgeCapturesFooter { EdgeEditorProbe.footer = editor }
+#endif
         editor.isRichText = false
         editor.importsGraphics = false
         editor.isAutomaticQuoteSubstitutionEnabled = false

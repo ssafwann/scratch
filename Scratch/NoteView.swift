@@ -125,6 +125,11 @@ private struct NoteContent: View, Animatable {
                     toolbarSlot(height: topSpace)
                         .clipShape(NoteEdgeClip(top: hiddenTop + inset))
                     header
+#if SCRATCH_APPKIT_TESTS
+                        .onGeometryChange(for: CGRect.self) {
+                            $0.frame(in: .named(TaskDrag.coordinateSpace))
+                        } action: { EdgeWindowGeometry.header = $0 }
+#endif
                 }
                 .background {
                     Color.clear
@@ -330,6 +335,9 @@ private struct NoteTaskFooter: View {
                 .accessibilityLabel("Add task")
                 TaskTextField(placeholder: "Add task…", text: draft, palette: palette, isEnabled: isInteractive,
                               focusRequest: footerFocusRequest, drawsPlaceholderInEditor: true, submit: submit)
+#if SCRATCH_APPKIT_TESTS
+                    .environment(\.edgeCapturesFooter, true)
+#endif
                     .padding(.top, (actionHeight - TaskTextField.minimumMultilineHeight) / 2)
                     // Keep the former prompt baseline when using the editor's glyph layout.
                     .offset(y: 1)
