@@ -62,10 +62,15 @@ struct TaskRow: View {
         HStack(alignment: .top, spacing: 0) {
             checkbox(label: String(rendered.characters))
             if isFocused, note.editingTaskID == task.id {
-                @Bindable var note = note
-                TaskTextField(placeholder: "Task text", text: $note.editedText, palette: palette,
-                              autofocus: true, cancel: { note.cancelEditing() }) {
-                    note.finishEditing()
+                let key = DraftKey(.taskEdit, task.id)
+                let text = Binding(get: { note.draft(for: key) ?? task.text }, set: {
+                    if note.editingTaskID == task.id { note.saveDraft($0, for: key) }
+                })
+                TaskTextField(placeholder: "Task text", text: text, palette: palette,
+                              autofocus: true, cancel: {
+                    if note.editingTaskID == task.id { note.cancelEditing() }
+                }) {
+                    if note.editingTaskID == task.id { note.finishEditing() }
                 }
                 .offset(y: Self.firstLineOpticalOffset)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TaskDrag.coordinateSpace)) } action: {

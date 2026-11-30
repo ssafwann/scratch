@@ -1,3 +1,4 @@
+import ScratchData
 import SwiftUI
 
 @MainActor
@@ -304,25 +305,19 @@ private struct NoteTaskFooter: View {
     let bottomInset: CGFloat
     let separatorHeight: CGFloat
 
-    @State private var drafts: [Int64: String] = [:]
     @State private var footerFocusRequest = 0
 
     var body: some View {
         let actionHeight: CGFloat = 24
         let verticalPadding = (NotePresentation.footerHeight - separatorHeight - actionHeight - bottomInset) / 2
         let opticalOffset: CGFloat = 1
-        let listID = note.list.id
-        let draft = Binding(get: { drafts[listID, default: ""] }, set: { text in
-            if text.isEmpty {
-                drafts.removeValue(forKey: listID)
-            } else {
-                drafts[listID] = text
-            }
-        })
+        let key = DraftKey(.newTask, note.list.id)
+        let draft = Binding(get: { note.draft(for: key) ?? "" },
+                            set: { note.saveDraft($0.isEmpty ? nil : $0, for: key) })
         let hasDraft = !draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let submit = {
-            guard note.finishRenaming(), note.finishEditing(), note.add(draft.wrappedValue) else { return }
-            drafts.removeValue(forKey: listID)
+            guard note.finishRenaming(), note.finishEditing() else { return }
+            _ = note.add(draft.wrappedValue)
         }
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 0) {

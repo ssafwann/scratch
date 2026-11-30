@@ -292,7 +292,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
             presentation: presentation,
             note: note,
             togglePin: { [weak self] in self?.togglePin() },
-            close: { [weak panel] in panel?.close() },
+            close: { [weak self] in self?.requestClose() },
             toggleCollapse: { [weak self] in self?.toggleCollapse() },
             resizeFooter: { [weak self] height in
                 Task { @MainActor in self?.resizeFooter(to: height) }
@@ -393,11 +393,28 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         if !window.inLiveResize { scheduleFrameSave() }
     }
 
+    func requestClose() {
+        if prepareToClose() { window?.close() }
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        prepareToClose()
+    }
+
+    func prepareToClose() -> Bool {
+        guard note.prepareToClose() else {
+            let alert = NSAlert()
+            alert.messageText = "Scratch couldn’t save your changes."
+            alert.informativeText = note.errorMessage ?? "Try closing again after resolving the database error."
+            alert.runModal()
+            return false
+        }
+        return true
+    }
+
     func windowWillClose(_ notification: Notification) {
         (window as? NotePanel)?.cancelPointerDrag()
         isMovingWindow = false
-        note.finishRenaming()
-        note.finishEditing()
         saveFrame()
         DispatchQueue.main.async { [weak self] in self?.didClose() }
     }

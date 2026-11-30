@@ -21,12 +21,13 @@ final class NoteTasks {
     private(set) var lists: [TaskList]
     private(set) var activeIndex: Int
     private(set) var isRenaming = false
-    var renamedTitle = ""
     private(set) var editingTaskID: Int64?
-    var editedText = ""
     private(set) var errorMessage: String?
     private var completedOptions: [String: Int]
     private var checklist: Checklist
+    private var drafts: [DraftKey: String]
+    private var unpersistedDrafts: Set<DraftKey> = []
+    private var needsRefresh = false
 
     private let store: TaskStore
     private let defaults: UserDefaults
@@ -50,6 +51,59 @@ final class NoteTasks {
         completedOptions = options
         activeIndex = initialIndex
         checklist = Checklist(try store.tasks(in: listID), options: options[String(listID), default: 0])
+        drafts = try store.drafts()
+        restoreEditor()
+    }
+
+    func draft(for key: DraftKey) -> String? { drafts[key] }
+
+    func saveDraft(_ text: String?, for key: DraftKey) {
+        guard drafts[key] != text || unpersistedDrafts.contains(key) else { return }
+        drafts[key] = text
+        do {
+            try store.saveDraft(text, for: key)
+            if unpersistedDrafts.remove(key) != nil && unpersistedDrafts.isEmpty && !needsRefresh {
+                errorMessage = nil
+            }
+        } catch {
+            unpersistedDrafts.insert(key)
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    @discardableResult
+    func discardDraft(_ key: DraftKey) -> Bool {
+        guard drafts[key] != nil || unpersistedDrafts.contains(key) else { return true }
+        do {
+            try store.saveDraft(nil, for: key)
+            forgetDraft(key)
+            if unpersistedDrafts.isEmpty && !needsRefresh { errorMessage = nil }
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    private func forgetDraft(_ key: DraftKey) {
+        drafts.removeValue(forKey: key)
+        unpersistedDrafts.remove(key)
+    }
+
+    private func restoreEditor() {
+        isRenaming = draft(for: DraftKey(.listTitle, list.id)) != nil
+        editingTaskID = isRenaming ? nil : visibleGroups.lazy
+            .flatMap { [$0.parent] + $0.children }
+            .first { draft(for: DraftKey(.taskEdit, $0.id)) != nil }?.id
+    }
+
+    private func flushPendingDrafts() -> Bool {
+        for key in Array(unpersistedDrafts) { saveDraft(drafts[key], for: key) }
+        return unpersistedDrafts.isEmpty
+    }
+
+    func prepareToClose() -> Bool {
+        flushPendingDrafts() && finishRenaming() && finishEditing()
     }
 
     func completedOption(_ option: CompletedOption) -> Bool {
@@ -113,6 +167,7 @@ final class NoteTasks {
     }
 
     func moveTask(_ id: Int64, to destination: TaskDropPosition) {
+        guard flushPendingDrafts() else { return }
         update {
             try store.moveTask(id, to: destination.listID, parentID: destination.parentID,
                                beforeTaskID: destination.beforeTaskID)
@@ -120,8 +175,9 @@ final class NoteTasks {
     }
 
     func clearCompleted() {
-        guard finishEditing(), finishRenaming() else { return }
-        update { try store.clearCompleted(in: list.id) }
+        guard finishEditing(), finishRenaming(), flushPendingDrafts() else { return }
+        let before = taskIDs
+        if update({ try store.clearCompleted(in: list.id) }) { forgetDeletedDrafts(from: before) }
     }
 
     func selectList(at index: Int) {
@@ -133,7 +189,9 @@ final class NoteTasks {
             activeIndex = index
             checklist = Checklist(selectedTasks, options: completedOptions[String(listID), default: 0])
             defaults.set(listID, forKey: Self.selectedListKey)
-            errorMessage = nil
+            needsRefresh = false
+            restoreEditor()
+            if unpersistedDrafts.isEmpty { errorMessage = nil }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -141,37 +199,41 @@ final class NoteTasks {
 
     func beginRenaming() {
         guard !isRenaming, finishEditing() else { return }
-        renamedTitle = list.name
         isRenaming = true
     }
 
     @discardableResult
     func finishRenaming() -> Bool {
         guard isRenaming else { return true }
-        let name = renamedTitle.split(whereSeparator: \.isNewline).joined(separator: " ")
+        let key = DraftKey(.listTitle, list.id)
+        let name = (draft(for: key) ?? list.name).split(whereSeparator: \.isNewline).joined(separator: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         if !name.isEmpty, name != list.name {
             do {
-                try store.renameList(list.id, to: name)
-                lists = try store.lists()
-                errorMessage = nil
+                lists[activeIndex] = try store.renameList(list.id, to: name)
+                forgetDraft(key)
+                if unpersistedDrafts.isEmpty { errorMessage = nil }
             } catch {
                 errorMessage = error.localizedDescription
                 return false
             }
         }
         cancelRenaming()
-        return true
+        return !isRenaming
     }
 
     func cancelRenaming() {
-        isRenaming = false
-        renamedTitle = ""
+        let key = DraftKey(.listTitle, list.id)
+        if discardDraft(key) { isRenaming = false }
     }
 
     func add(_ text: String, parentID: Int64? = nil) -> Bool {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
-        return update { try store.addTask(text, to: list.id, parentID: parentID) }
+        let key = parentID.map { DraftKey(.newSubtask, $0) } ?? DraftKey(.newTask, list.id)
+        guard update({ try store.addTask(text, to: list.id, parentID: parentID, consumingDraft: true) })
+        else { return false }
+        forgetDraft(key)
+        return true
     }
 
     func toggle(_ task: NoteTask) {
@@ -179,43 +241,68 @@ final class NoteTasks {
     }
 
     func delete(_ task: NoteTask) {
-        if editingTaskID == task.id { cancelEditing() }
-        update { try store.deleteTask(task.id) }
+        let before = taskIDs
+        if update({ try store.deleteTask(task.id) }) { forgetDeletedDrafts(from: before) }
     }
 
     func beginEditing(_ task: NoteTask) {
-        guard editingTaskID != task.id, finishRenaming(), finishEditing() else { return }
-        editedText = task.text
+        guard task.listID == list.id, editingTaskID != task.id,
+              finishRenaming(), finishEditing() else { return }
         editingTaskID = task.id
     }
 
     @discardableResult
     func finishEditing() -> Bool {
         guard let id = editingTaskID else { return true }
-        let text = editedText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !text.isEmpty, text != tasks.first(where: { $0.id == id })?.text {
+        let key = DraftKey(.taskEdit, id)
+        if let text = draft(for: key)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !text.isEmpty, text != tasks.first(where: { $0.id == id })?.text {
             guard update({ try store.editTask(id, text: text) }) else { return false }
+            forgetDraft(key)
         }
         cancelEditing()
-        return true
+        return editingTaskID == nil
     }
 
     func cancelEditing() {
-        editingTaskID = nil
-        editedText = ""
+        guard let id = editingTaskID else { return }
+        let key = DraftKey(.taskEdit, id)
+        if discardDraft(key) { editingTaskID = nil }
+    }
+
+    private func forgetDeletedDrafts(from previousIDs: [Int64]) {
+        guard !needsRefresh else { return }
+        for id in Set(previousIDs).subtracting(taskIDs) {
+            forgetDraft(DraftKey(.taskEdit, id))
+            forgetDraft(DraftKey(.newSubtask, id))
+            if editingTaskID == id { editingTaskID = nil }
+        }
+    }
+
+    private func refreshChecklist() throws {
+        let listID = list.id
+        checklist = Checklist(try store.tasks(in: listID), options: completedOptions[String(listID), default: 0])
+        needsRefresh = false
     }
 
     @discardableResult
     private func update(_ change: () throws -> Void) -> Bool {
         do {
+            if needsRefresh { try refreshChecklist() }
             try change()
-            let listID = list.id
-            checklist = Checklist(try store.tasks(in: listID), options: completedOptions[String(listID), default: 0])
-            errorMessage = nil
-            return true
         } catch {
             errorMessage = error.localizedDescription
             return false
         }
+
+        // A failed refresh cannot turn a successful write into a retryable write.
+        do {
+            try refreshChecklist()
+            if unpersistedDrafts.isEmpty { errorMessage = nil }
+        } catch {
+            needsRefresh = true
+            errorMessage = "Saved, but couldn’t refresh this list. " + error.localizedDescription
+        }
+        return true
     }
 }
