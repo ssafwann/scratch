@@ -92,7 +92,7 @@ private struct ToolbarButtonFeedback: ViewModifier {
     @State private var isHovered = false
 
     func body(content: Content) -> some View {
-        let tintOpacity = isPressed ? 0.72 : (isHovered ? 0.86 : 1)
+        let tintOpacity = isPressed ? 0.58 : (isHovered ? 0.70 : 1)
         return content
             .opacity(tintOpacity)
             .frame(width: 24, height: 24)
