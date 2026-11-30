@@ -8,7 +8,6 @@ struct ListTabs<CountPill: View>: View {
     let note: NoteTasks
     let palette: NotePalette
     let isFocused: Bool
-    let showsTabs: Bool
     let countPill: CountPill
     let toggleCollapse: () -> Void
 
@@ -16,7 +15,7 @@ struct ListTabs<CountPill: View>: View {
     @Environment(TaskDrag.self) private var drag
 
     private var previewIndex: Int? {
-        guard isFocused, showsTabs else { return nil }
+        guard isFocused else { return nil }
         if let targetListID = drag.targetListID {
             return note.lists.firstIndex { $0.id == targetListID }
         }
@@ -33,16 +32,16 @@ struct ListTabs<CountPill: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             ZStack(alignment: .trailing) {
                 dots
-                    .opacity(showsTabs ? 1 : 0)
-                    .allowsHitTesting(isFocused && showsTabs)
-                    .accessibilityHidden(!isFocused || !showsTabs)
+                    .opacity(isFocused ? 1 : 0)
+                    .allowsHitTesting(isFocused)
+                    .accessibilityHidden(!isFocused)
                 countPill
-                    .opacity(showsTabs ? 0 : 1)
-                    .accessibilityHidden(showsTabs)
+                    .opacity(isFocused ? 0 : 1)
+                    .accessibilityHidden(isFocused)
                     .allowsHitTesting(false)
             }
             .fixedSize()
-            .animation(Self.focusAnimation, value: showsTabs)
+            .animation(Self.focusAnimation, value: isFocused)
         }
         .onChange(of: isFocused) { _, focused in
             if !focused { hoveredIndex = nil }
@@ -57,7 +56,7 @@ struct ListTabs<CountPill: View>: View {
         }
         .contentShape(Rectangle())
         .onContinuousHover { phase in
-            guard isFocused, showsTabs else { return }
+            guard isFocused else { return }
             switch phase {
             case .active(let location):
                 let index = Int(floor(location.x / Self.tabWidth))

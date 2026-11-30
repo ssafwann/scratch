@@ -10,19 +10,43 @@ final class NotePanel: NSPanel {
     var isCompact = false
     var onCompactDoubleClick: (() -> Void)?
     var taskEditDismissal: ((NSPoint) -> (() -> Void)?)?
+    private struct CompactDrag {
+        let start: NSPoint
+        let origin: NSPoint
+        var didMove = false
+    }
+    private var compactDrag: CompactDrag?
     private var dismissAfterClick: (() -> Void)?
 
     override func sendEvent(_ event: NSEvent) {
-        if isCompact, event.type == .leftMouseDown,
-           frameInWindow.insetBy(dx: NotePresentation.collapsedInset, dy: NotePresentation.collapsedInset)
-            .contains(event.locationInWindow) {
-            makeKey()
-            if event.clickCount == 2 {
-                onCompactDoubleClick?()
-            } else {
-                performDrag(with: event)
+        if isCompact {
+            switch event.type {
+            case .leftMouseDown where frameInWindow.insetBy(dx: NotePresentation.collapsedInset,
+                                                            dy: NotePresentation.collapsedInset)
+                .contains(event.locationInWindow):
+                compactDrag = CompactDrag(start: convertPoint(toScreen: event.locationInWindow), origin: frame.origin)
+                makeKey()
+                return
+            case .leftMouseDragged:
+                if var drag = compactDrag {
+                    let point = convertPoint(toScreen: event.locationInWindow)
+                    let delta = NSPoint(x: point.x - drag.start.x, y: point.y - drag.start.y)
+                    if drag.didMove || hypot(delta.x, delta.y) >= 3 {
+                        drag.didMove = true
+                        compactDrag = drag
+                        setFrameOrigin(NSPoint(x: drag.origin.x + delta.x, y: drag.origin.y + delta.y))
+                    }
+                    return
+                }
+            case .leftMouseUp:
+                if let drag = compactDrag {
+                    compactDrag = nil
+                    if !drag.didMove, event.clickCount == 2 { onCompactDoubleClick?() }
+                    return
+                }
+            default:
+                break
             }
-            return
         }
         switch event.type {
         case .leftMouseDown:
@@ -63,11 +87,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
     private let presentation: NotePresentation
     private let note: NoteTasks
     private let didClose: () -> Void
-    private weak var hostingView: NSHostingView<NoteView>?
-    private var panelLayout = NotePresentation.WindowLayout()
     private var frameSaveTimer: Timer?
-    private var frameSaveDeadline: Date?
-    private var focusRevealTimer: Timer?
     private var footerHeight = NotePresentation.footerHeight
     private var expandedHeight = defaultSize.height
     private var transitionID = 0
@@ -120,7 +140,6 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         // Let AppKit settle the initial key state before SwiftUI lays out the note.
         panel.alphaValue = 0
         panel.makeKeyAndOrderFront(nil)
-        setWindowLayout(layout(showsEdges: panel.isKeyWindow, showsTasks: true))
 
         let hostingView = NSHostingView(rootView: NoteView(
             presentation: presentation,
@@ -133,13 +152,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
             }
         ))
         hostingView.sizingOptions = []
-        hostingView.autoresizingMask = []
-        let container = NSView(frame: .zero)
-        container.clipsToBounds = true
-        container.addSubview(hostingView)
-        panel.contentView = container
-        self.hostingView = hostingView
-        updateHostedFrame(baseSize: noteFrame(in: panel.frame).size)
+        panel.contentView = hostingView
         isPresentingInitialWindow = false
         panel.alphaValue = 1
     }
@@ -161,9 +174,14 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
 
     func windowDidMove(_ notification: Notification) {
         guard !isUpdatingFrame else { return }
-        // Record the latest move without rescheduling the run-loop timer for every event.
-        frameSaveDeadline = Date(timeIntervalSinceNow: Self.frameSaveDelay)
-        if frameSaveTimer == nil { scheduleFrameSave(after: Self.frameSaveDelay) }
+        // Keep frame serialization and preferences updates out of the drag loop.
+        if let frameSaveTimer {
+            frameSaveTimer.fireDate = Date(timeIntervalSinceNow: Self.frameSaveDelay)
+        } else {
+            frameSaveTimer = Timer.scheduledTimer(withTimeInterval: Self.frameSaveDelay, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated { self?.saveFrame() }
+            }
+        }
     }
 
     func windowDidEndLiveResize(_ notification: Notification) {
@@ -175,24 +193,19 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowDidResize(_ notification: Notification) {
-        guard !isUpdatingFrame, let panel = window as? NotePanel else { return }
-        let frame = panel.frame
+        guard !isUpdatingFrame, let window else { return }
+        let frame = window.frame
         let size = clampedWindowSize(frame.size)
         if frame.size != size {
             // Window managers can set a frame without going through live resize.
             let correctedFrame = NSRect(x: frame.minX, y: frame.maxY - size.height,
                                         width: size.width, height: size.height)
-            panel.isAdjustingNoteFrame = true
-            panel.setFrame(correctedFrame, display: false)
-            panel.isAdjustingNoteFrame = false
+            window.setFrame(correctedFrame, display: true)
         }
-        updateHostedFrame(baseSize: noteFrame(in: panel.frame).size)
-        if !panel.inLiveResize { saveFrame() }
+        if !window.inLiveResize { saveFrame() }
     }
 
     func windowWillClose(_ notification: Notification) {
-        focusRevealTimer?.invalidate()
-        focusRevealTimer = nil
         note.finishRenaming()
         note.finishEditing()
         saveFrame()
@@ -204,7 +217,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func savePendingFrame() {
-        if frameSaveDeadline != nil { saveFrame() }
+        if frameSaveTimer != nil { saveFrame() }
     }
 
     private func togglePin() {
@@ -214,7 +227,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func taskEditDismissal(at windowPoint: NSPoint) -> (() -> Void)? {
-        guard let id = note.editingTaskID, let view = hostingView else { return nil }
+        guard let id = note.editingTaskID, let view = window?.contentView else { return nil }
         let point = view.convert(windowPoint, from: nil)
         let viewPoint = CGPoint(x: point.x, y: view.isFlipped ? point.y : view.bounds.height - point.y)
         guard !presentation.taskDrag.containsEditingPoint(viewPoint, for: id) else { return nil }
@@ -224,65 +237,23 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    private func scheduleFrameSave(after delay: TimeInterval) {
-        frameSaveTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self, let deadline = self.frameSaveDeadline else { return }
-                let remaining = deadline.timeIntervalSinceNow
-                if NSEvent.pressedMouseButtons & 1 != 0 {
-                    self.scheduleFrameSave(after: Self.frameSaveDelay)
-                } else if remaining > 0 {
-                    self.scheduleFrameSave(after: remaining)
-                } else {
-                    self.saveFrame()
-                }
-            }
-        }
-    }
-
     private func saveFrame() {
         frameSaveTimer?.invalidate()
         frameSaveTimer = nil
-        frameSaveDeadline = nil
         guard !isUpdatingFrame, let window else { return }
         defaults.set(NSStringFromRect(noteFrame(in: window.frame)), forKey: Self.frameKey)
     }
 
     private func setFocused(_ focused: Bool) {
         guard presentation.isFocused != focused else { return }
-        focusRevealTimer?.invalidate()
-        focusRevealTimer = nil
-        if presentation.isCollapsed || isPresentingInitialWindow {
-            presentation.isFocused = focused
+        presentation.isFocused = focused
+        if !presentation.isCollapsed {
             if isPresentingInitialWindow {
                 setWindowLayout(layout(showsEdges: focused, showsTasks: true))
                 presentation.showsEdges = focused
+            } else {
+                transition(showsEdges: focused, showsTasks: true)
             }
-        } else if NSEvent.pressedMouseButtons & 1 != 0 {
-            // A pointer gesture can change focus while AppKit is moving the window.
-            // Keep its hit bounds and backing surface steady until that gesture ends.
-            presentation.isFocused = focused
-            revealFocusAfterMouseUp()
-        } else {
-            transition(showsEdges: focused, showsTasks: true, focused: focused)
-        }
-    }
-
-    private func revealFocusAfterMouseUp() {
-        focusRevealTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
-            let isWaiting = MainActor.assumeIsolated {
-                guard let self else { return false }
-                guard NSEvent.pressedMouseButtons & 1 == 0 else { return true }
-                self.focusRevealTimer = nil
-                if !self.presentation.isCollapsed {
-                    let focused = self.presentation.isFocused
-                    if self.presentation.showsEdges != focused || self.isTransitioning {
-                        self.transition(showsEdges: focused, showsTasks: true)
-                    }
-                }
-                return false
-            }
-            if !isWaiting { timer.invalidate() }
         }
     }
 
@@ -293,63 +264,52 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
                    showsTasks: !presentation.isCollapsed)
     }
 
-    private func transition(showsEdges: Bool, showsTasks: Bool, focused: Bool? = nil) {
+    private func transition(showsEdges: Bool, showsTasks: Bool) {
         transitionID += 1
         let id = transitionID
         isTransitioning = true
-        let needsSpace = (showsEdges && panelLayout.top == 0) || (showsTasks && panelLayout.isCompact)
+        let current = presentation.windowLayout
+        let needsSpace = (showsEdges && current.top == 0) || (showsTasks && current.isCompact)
         if needsSpace {
             setWindowLayout(layout(showsEdges: showsEdges, showsTasks: showsTasks))
-            if let focused { presentation.isFocused = focused }
             // Let AppKit lay out the larger transparent window before animating its contents.
             DispatchQueue.main.async { [weak self] in
-                self?.animate(showsEdges: showsEdges, showsTasks: showsTasks, focused: nil, id: id)
+                self?.animate(showsEdges: showsEdges, showsTasks: showsTasks, id: id)
             }
         } else {
-            animate(showsEdges: showsEdges, showsTasks: showsTasks, focused: focused, id: id)
+            animate(showsEdges: showsEdges, showsTasks: showsTasks, id: id)
         }
     }
 
-    private func animate(showsEdges: Bool, showsTasks: Bool, focused: Bool?, id: Int) {
+    private func animate(showsEdges: Bool, showsTasks: Bool, id: Int) {
         guard transitionID == id else { return }
-        var transaction = Transaction(animation: Self.revealAnimation)
-        transaction[NoteRevealTransitionKey.self] = true
-        transaction.addAnimationCompletion(criteria: .logicallyComplete) { [weak self] in
+        withAnimation(Self.revealAnimation, completionCriteria: .logicallyComplete) {
+            presentation.showsEdges = showsEdges
+            presentation.showsTasks = showsTasks
+        } completion: { [weak self] in
             guard let self, self.transitionID == id else { return }
             self.isTransitioning = false
             self.setWindowLayout(self.layout(showsEdges: showsEdges, showsTasks: showsTasks))
-        }
-        withTransaction(transaction) {
-            if let focused { presentation.isFocused = focused }
-            if presentation.showsEdges != showsEdges { presentation.showsEdges = showsEdges }
-            if presentation.showsTasks != showsTasks { presentation.showsTasks = showsTasks }
         }
     }
 
     private func layout(showsEdges: Bool, showsTasks: Bool) -> NotePresentation.WindowLayout {
         if !showsTasks { return .init(isCompact: true) }
         if !showsEdges { return .init() }
-        return expandedLayout
-    }
-
-    private var expandedLayout: NotePresentation.WindowLayout {
-        .init(top: NotePresentation.toolbarHeight - NotePresentation.toolbarRestHeight, bottom: footerHeight)
+        return .init(top: NotePresentation.toolbarHeight - NotePresentation.toolbarRestHeight, bottom: footerHeight)
     }
 
     private func resizeFooter(to height: CGFloat) {
         guard height > 0, height != footerHeight else { return }
         footerHeight = height
-        if !isTransitioning {
-            setWindowLayout(layout(showsEdges: presentation.showsEdges, showsTasks: presentation.showsTasks))
+        if presentation.showsEdges, !isTransitioning {
+            setWindowLayout(layout(showsEdges: true, showsTasks: true))
         }
     }
 
     private func setWindowLayout(_ layout: NotePresentation.WindowLayout) {
-        guard let panel = window as? NotePanel else { return }
-        let hostedLayout = layout.isCompact ? layout : expandedLayout
-        guard panelLayout != layout || presentation.windowLayout != hostedLayout else { return }
+        guard let panel = window as? NotePanel, presentation.windowLayout != layout else { return }
         let base = noteFrame(in: panel.frame)
-        let resizePanel = panelLayout != layout
         var target = base
         if layout.isCompact {
             expandedHeight = base.height
@@ -362,35 +322,18 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
 
         panel.isAdjustingNoteFrame = true
         defer { panel.isAdjustingNoteFrame = false }
-        panelLayout = layout
-        if presentation.windowLayout != hostedLayout { presentation.windowLayout = hostedLayout }
-        updateHostedFrame(baseSize: base.size)
-        guard resizePanel else { return }
+        presentation.windowLayout = layout
         panel.isCompact = layout.isCompact
         let minimum = clampedWindowSize(.zero)
         panel.minSize = minimum
         panel.contentMinSize = minimum
         panel.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude,
                                height: layout.isCompact ? NotePresentation.collapsedHeight : CGFloat.greatestFiniteMagnitude)
-        // SwiftUI will redraw for windowLayout. Avoid forcing an intermediate display
-        // pass while AppKit resizes the backing surface, especially just after a move.
-        panel.setFrame(target, display: false, animate: false)
-    }
-
-    private func updateHostedFrame(baseSize: NSSize) {
-        guard let hostingView else { return }
-        let layout = presentation.windowLayout
-        // Keep the SwiftUI viewport at its expanded size on focus changes. The native
-        // window clips the hidden strips and still supplies the real mouse hit bounds.
-        let size = NSSize(width: baseSize.width, height: layout.isCompact
-                          ? NotePresentation.collapsedHeight : baseSize.height + layout.top + layout.bottom)
-        let origin = NSPoint(x: 0, y: panelLayout.bottom - layout.bottom)
-        if hostingView.frame.size != size { hostingView.setFrameSize(size) }
-        if hostingView.frame.origin != origin { hostingView.setFrameOrigin(origin) }
+        panel.setFrame(target, display: true, animate: false)
     }
 
     private func noteFrame(in frame: NSRect) -> NSRect {
-        let layout = panelLayout
+        let layout = presentation.windowLayout
         if layout.isCompact {
             let top = frame.maxY + collapsedTopOffset
             return NSRect(x: frame.minX, y: top - expandedHeight, width: frame.width, height: expandedHeight)
@@ -404,7 +347,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func clampedWindowSize(_ size: NSSize) -> NSSize {
-        let layout = panelLayout
+        let layout = presentation.windowLayout
         let minimumHeight = Self.minimumSize.height + layout.top + layout.bottom
         return NSSize(width: max(size.width, Self.minimumSize.width),
                       height: layout.isCompact ? NotePresentation.collapsedHeight : max(size.height, minimumHeight))
