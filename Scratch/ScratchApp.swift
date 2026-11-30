@@ -34,8 +34,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             NSApp.terminate(nil)
         }
         self.note = note
-        note.showWindow(nil)
-        note.window?.makeKeyAndOrderFront(nil)
+        note.showInitialWindow()
     }
 
     private func installMainMenu() {

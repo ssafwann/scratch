@@ -6,6 +6,11 @@ struct TaskRow: View {
     static let checkboxSize: CGFloat = 15
     static let leadingIconColumnWidth = checkboxSize + TaskActionIcon.textGap
     private static let firstLineOpticalOffset: CGFloat = 1
+    private static let parsedText: NSCache<NSString, ParsedTaskText> = {
+        let cache = NSCache<NSString, ParsedTaskText>()
+        cache.countLimit = 512
+        return cache
+    }()
 
     let task: NoteTask
     @ObservedObject var note: NoteTasks
@@ -23,6 +28,8 @@ struct TaskRow: View {
     }
 
     private var markdown: AttributedString {
+        let key = task.text as NSString
+        if let cached = Self.parsedText.object(forKey: key) { return cached.value }
         var text = (try? AttributedString(
             markdown: task.text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         )) ?? AttributedString(task.text)
@@ -35,6 +42,7 @@ struct TaskRow: View {
                 text[run.range].underlineStyle = .single
             }
         }
+        Self.parsedText.setObject(ParsedTaskText(text), forKey: key)
         return text
     }
 
@@ -97,44 +105,80 @@ struct TaskRow: View {
     private func checkbox(label: String) -> some View {
         let isFilled = task.isCompleted || hasCompletedSubtasks
         let isHighlighted = isFocused && isCheckboxHovered
-        let shape = RoundedRectangle(cornerRadius: 3)
         return Button {
             note.toggle(task)
         } label: {
-            ZStack {
-                shape.fill(palette.accent.opacity(isFilled ? (isHighlighted ? 0.86 : 1) : (isHighlighted ? 0.12 : 0)))
-                shape.strokeBorder(palette.accent, lineWidth: 1)
-                    .opacity(isFilled ? 0 : 1)
-                checkboxMark(isDash: true)
-                    .stroke(palette.paper, style: Self.markStroke)
-                    .opacity(hasCompletedSubtasks && !task.isCompleted ? 1 : 0)
-                checkboxMark(isDash: false)
-                    .trim(from: 0, to: task.isCompleted ? 1 : 0)
-                    .stroke(palette.paper, style: Self.markStroke)
-            }
-            .animation(completionAnimation, value: hasCompletedSubtasks)
-            .animation(completionAnimation, value: task.isCompleted)
-            .frame(width: Self.checkboxSize, height: Self.checkboxSize)
-            .frame(width: Self.leadingIconColumnWidth, height: 20, alignment: .leading)
-            .contentShape(Rectangle())
-            .onHover { isCheckboxHovered = $0 }
+            TaskCheckboxDrawing(palette: palette, isHighlighted: isHighlighted,
+                                fill: isFilled ? 1 : 0, check: task.isCompleted ? 1 : 0,
+                                dash: hasCompletedSubtasks && !task.isCompleted ? 1 : 0)
+                .animation(completionAnimation, value: hasCompletedSubtasks)
+                .animation(completionAnimation, value: task.isCompleted)
+                .frame(width: Self.checkboxSize, height: Self.checkboxSize)
+                .frame(width: Self.leadingIconColumnWidth, height: 20, alignment: .leading)
+                .contentShape(Rectangle())
+                .onHover { isCheckboxHovered = $0 }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
         .accessibilityValue(task.isCompleted ? "Completed" : hasCompletedSubtasks ? "Partially completed" : "Uncompleted")
         .accessibilityHint(task.isCompleted ? "Mark uncompleted" : "Mark completed")
     }
+}
 
-    private static let markStroke = StrokeStyle(lineWidth: 1.1, lineCap: .round, lineJoin: .round)
+private struct TaskCheckboxDrawing: View, Animatable {
+    let palette: NotePalette
+    let isHighlighted: Bool
+    nonisolated var fill: Double
+    nonisolated var check: Double
+    nonisolated var dash: Double
 
-    private func checkboxMark(isDash: Bool) -> Path {
+    nonisolated var animatableData: AnimatablePair<Double, AnimatablePair<Double, Double>> {
+        get { AnimatablePair(fill, AnimatablePair(check, dash)) }
+        set {
+            fill = newValue.first
+            check = newValue.second.first
+            dash = newValue.second.second
+        }
+    }
+
+    var body: some View {
+        Canvas { context, size in
+            let bounds = CGRect(origin: .zero, size: size)
+            let shape = RoundedRectangle(cornerRadius: 3)
+            let fillOpacity = isHighlighted ? 0.12 + 0.74 * fill : fill
+            if fillOpacity > 0 {
+                context.fill(shape.path(in: bounds), with: .color(palette.accent.opacity(fillOpacity)))
+            }
+            if fill < 1 {
+                context.stroke(shape.inset(by: 0.5).path(in: bounds), with: .color(palette.accent.opacity(1 - fill)))
+            }
+            let stroke = StrokeStyle(lineWidth: 1.1, lineCap: .round, lineJoin: .round)
+            let scale = size.width / 13
+            if dash > 0 {
+                context.stroke(mark(isDash: true, scale: scale), with: .color(palette.paper.opacity(dash)), style: stroke)
+            }
+            if check > 0 {
+                let path = mark(isDash: false, scale: scale).trimmedPath(from: 0, to: check)
+                context.stroke(path, with: .color(palette.paper), style: stroke)
+            }
+        }
+    }
+
+    private func mark(isDash: Bool, scale: CGFloat) -> Path {
         let path = Path { path in
             path.move(to: CGPoint(x: 3, y: 6.5))
             if !isDash { path.addLine(to: CGPoint(x: 5.5, y: 9)) }
             path.addLine(to: CGPoint(x: 10, y: isDash ? 6.5 : 4))
         }
-        let scale = Self.checkboxSize / 13
         return path.applying(CGAffineTransform(scaleX: scale, y: scale))
+    }
+}
+
+private final class ParsedTaskText {
+    let value: AttributedString
+
+    init(_ value: AttributedString) {
+        self.value = value
     }
 }
 
@@ -170,20 +214,23 @@ private struct TaskLabel: View, Animatable {
     var body: some View {
         Text(coloredText)
             .font(.system(size: 13))
+            .strikethrough(completion >= 1, pattern: .solid, color: palette.ink.opacity(0.43))
             .fixedSize(horizontal: false, vertical: true)
             .overlay {
-                // Use Text's own strikethrough metrics, including on wrapped lines.
-                Text(strikeText)
-                    .font(.system(size: 13))
-                    .strikethrough(true, pattern: .solid, color: palette.ink.opacity(0.43))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .mask(alignment: .leading) {
-                        GeometryReader { geometry in
-                            Rectangle().frame(width: geometry.size.width * completion)
+                if completion > 0, completion < 1 {
+                    // Use Text's own strikethrough metrics, including on wrapped lines.
+                    Text(strikeText)
+                        .font(.system(size: 13))
+                        .strikethrough(true, pattern: .solid, color: palette.ink.opacity(0.43))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .mask(alignment: .leading) {
+                            GeometryReader { geometry in
+                                Rectangle().frame(width: geometry.size.width * completion)
+                            }
                         }
-                    }
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
             }
             .transaction { $0.animation = nil }
     }
