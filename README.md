@@ -10,7 +10,14 @@ Open `Scratch.xcodeproj` in Xcode, select the Scratch scheme, and press Cmd+R.
 
 Enable or disable login startup from **Scratch → Launch at Login**.
 
-Run the data-layer tests with `swift test --package-path ScratchData`. From a logged-in macOS desktop with Xcode and Python 3, run `Tests/AppKitEdgeCases/run.zsh` to exercise tab submissions and window interactions against a temporary database. The window checks cover frame ordering, title anchor geometry, interrupted transitions, multiline footer resizing, key-window handoffs, and drag cleanup. They observe AppKit frames and SwiftUI layout geometry. Cross-display pointer behaviour and composited frames require desktop verification.
+## Tests
+
+- Run the storage suite with `swift test --package-path ScratchData`.
+- Run `Tests/AppKitEdgeCases/run.zsh` from a logged-in macOS desktop with Xcode and Python 3. It builds the `ScratchAppKitTests` scheme and launches a foreground app with a temporary database and isolated preferences. The 21 checks cover draft submission, frame ordering, title anchoring, interrupted transitions, footer geometry, native key-window handoffs, and drag cleanup.
+
+The AppKit fixture compiles the app's window and view sources with test-only access to transition state and measurements. It has a separate entry point and bundle identifier. The runner launches it through LaunchServices so the focus tests can exercise actual key-window changes. Cross-display pointer behaviour and composited frames require physical desktop verification.
+
+GitHub Actions runs the storage suite, checks the universal Release app, and builds the AppKit fixture. Run the foreground checks locally on a desktop where the fixture can become active.
 
 ## License
 
