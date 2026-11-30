@@ -21,14 +21,15 @@ struct TaskRow: View {
         var text = (try? AttributedString(
             markdown: task.text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         )) ?? AttributedString(task.text)
-        text.foregroundColor = task.isCompleted ? palette.ink.opacity(0.74) : palette.ink
+        text.foregroundColor = task.isCompleted ? palette.ink.opacity(0.665) : palette.ink
         for run in Array(text.runs) {
             if let intent = run.inlinePresentationIntent {
                 if intent.contains(.code) { text[run.range].font = .system(size: 13, design: .monospaced) }
                 if intent.contains(.strikethrough) { text[run.range].strikethroughStyle = .single }
             }
             if run.link != nil {
-                text[run.range].foregroundColor = task.isCompleted ? palette.accent.opacity(0.78) : palette.accent
+                // Accent-colored links need more opacity to stay readable on the note.
+                text[run.range].foregroundColor = task.isCompleted ? palette.accent.opacity(0.76) : palette.accent
                 text[run.range].underlineStyle = .single
             }
         }
