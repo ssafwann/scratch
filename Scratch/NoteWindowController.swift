@@ -7,6 +7,49 @@ final class NotePanel: NSPanel {
     override var canBecomeMain: Bool { true }
 
     var isAdjustingNoteFrame = false
+    var isCompact = false
+    var onCompactClick: (() -> Void)?
+    private struct CompactDrag {
+        let start: NSPoint
+        let origin: NSPoint
+        var didMove = false
+    }
+    private var compactDrag: CompactDrag?
+
+    override func sendEvent(_ event: NSEvent) {
+        if isCompact {
+            switch event.type {
+            case .leftMouseDown where frameInWindow.insetBy(dx: NotePresentation.collapsedInset,
+                                                            dy: NotePresentation.collapsedInset)
+                .contains(event.locationInWindow):
+                compactDrag = CompactDrag(start: convertPoint(toScreen: event.locationInWindow), origin: frame.origin)
+                makeKey()
+                return
+            case .leftMouseDragged:
+                if var drag = compactDrag {
+                    let point = convertPoint(toScreen: event.locationInWindow)
+                    let delta = NSPoint(x: point.x - drag.start.x, y: point.y - drag.start.y)
+                    if drag.didMove || hypot(delta.x, delta.y) >= 3 {
+                        drag.didMove = true
+                        compactDrag = drag
+                        setFrameOrigin(NSPoint(x: drag.origin.x + delta.x, y: drag.origin.y + delta.y))
+                    }
+                    return
+                }
+            case .leftMouseUp:
+                if let drag = compactDrag {
+                    compactDrag = nil
+                    if !drag.didMove { onCompactClick?() }
+                    return
+                }
+            default:
+                break
+            }
+        }
+        super.sendEvent(event)
+    }
+
+    private var frameInWindow: NSRect { NSRect(origin: .zero, size: frame.size) }
 
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
         // These frame changes extend an already positioned note around a fixed title.
@@ -65,6 +108,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
+        panel.onCompactClick = { [weak self] in self?.toggleCollapse() }
 
         let hostingView = NSHostingView(rootView: NoteView(
             presentation: presentation,
@@ -220,6 +264,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         panel.isAdjustingNoteFrame = true
         defer { panel.isAdjustingNoteFrame = false }
         presentation.windowLayout = layout
+        panel.isCompact = layout.isCompact
         let minimum = clampedWindowSize(.zero)
         panel.minSize = minimum
         panel.contentMinSize = minimum
