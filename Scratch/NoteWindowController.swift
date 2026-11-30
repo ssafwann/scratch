@@ -226,6 +226,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         panel.contentMinSize = Self.minimumSize
         panel.minSize = Self.minimumSize
         restoreFrame(of: panel)
+        expandedHeight = panel.frame.height
     }
 
     func showInitialWindow() {
@@ -328,6 +329,11 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
             window.isAdjustingNoteFrame = true
             window.setFrame(correctedFrame, display: false)
             window.isAdjustingNoteFrame = false
+        }
+        let layout = presentation.windowLayout
+        if !layout.isCompact {
+            let height = size.height - layout.top - layout.bottom
+            if window.inLiveResize || abs(height - expandedHeight) > 1 { expandedHeight = height }
         }
         if !window.inLiveResize { scheduleFrameSave() }
     }
@@ -492,8 +498,13 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func resizeFooter(to height: CGFloat) {
-        guard height > 0, height != footerHeight else { return }
-        footerHeight = height
+        guard height > 0 else { return }
+        // The single-line footer has a fixed design height. Its fractional
+        // padding can round differently on 1× and Retina displays.
+        let singleLineHeight = NotePresentation.footerHeight
+        let measuredHeight = abs(height - singleLineHeight) <= 1 ? singleLineHeight : height
+        guard abs(measuredHeight - footerHeight) > 1 else { return }
+        footerHeight = measuredHeight
         if presentation.showsEdges, !isTransitioning {
             setWindowLayout(layout(showsEdges: true, showsTasks: true))
         }
@@ -505,7 +516,6 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         let base = noteFrame(in: panel.frame)
         var target = base
         if layout.isCompact {
-            expandedHeight = base.height
             target.size.height = NotePresentation.collapsedHeight
             target.origin.y = base.maxY - collapsedTopOffset - target.height
         } else {
@@ -532,8 +542,10 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
             let top = frame.maxY + collapsedTopOffset
             return NSRect(x: frame.minX, y: top - expandedHeight, width: frame.width, height: expandedHeight)
         }
-        return NSRect(x: frame.minX, y: frame.minY + layout.bottom,
-                      width: frame.width, height: frame.height - layout.top - layout.bottom)
+        // AppKit can round the resized frame to backing pixels. Keep the base
+        // height from the last user resize so reveals cannot accumulate that rounding.
+        let top = frame.maxY - layout.top
+        return NSRect(x: frame.minX, y: top - expandedHeight, width: frame.width, height: expandedHeight)
     }
 
     private var collapsedTopOffset: CGFloat {
