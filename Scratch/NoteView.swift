@@ -197,12 +197,13 @@ private struct NoteContent: View, Animatable {
             .padding(.bottom, 12.5 + (presentation.showsEdges ? 0 : panelInset))
             .frame(maxWidth: .infinity, alignment: .leading)
             .overlay(alignment: .topLeading) {
-                TaskDropPlaceholder(drag: drag, accent: palette.accent)
+                TaskDropPlaceholder(drag: drag, note: note, palette: palette)
             }
             .coordinateSpace(name: TaskDrag.layoutSpace)
             .onGeometryChange(for: CGPoint.self) { $0.frame(in: .named(TaskDrag.coordinateSpace)).origin } action: {
                 drag.setLayoutOrigin($0, note: note)
             }
+            .padding(.bottom, -(drag.lift?.collapsedHeight ?? 0))
         }
         .id(note.list.id)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TaskDrag.coordinateSpace)) } action: {
@@ -293,13 +294,7 @@ private struct NoteContent: View, Animatable {
 
     private var remainingPill: some View {
         let remaining = note.uncompletedCount
-        return Text(remaining, format: .number)
-            .font(.system(size: 11, weight: .medium).monospacedDigit())
-            .foregroundStyle(palette.accent)
-            .padding(.horizontal, 6)
-            .frame(minWidth: 20, minHeight: 16)
-            .background(palette.accent.opacity(0.18), in: Capsule())
-            .fixedSize()
+        return NoteCountBadge(title: Text(remaining, format: .number), palette: palette)
             .accessibilityLabel("\(remaining) uncompleted tasks")
     }
 
@@ -398,6 +393,21 @@ private struct NoteSeparator: View {
             .fill(accent.opacity(0.22))
             .frame(height: 1 / displayScale)
             .allowsHitTesting(false)
+    }
+}
+
+struct NoteCountBadge: View {
+    let title: Text
+    let palette: NotePalette
+
+    var body: some View {
+        title
+            .font(.system(size: 11, weight: .medium).monospacedDigit())
+            .foregroundStyle(palette.accent)
+            .padding(.horizontal, 6)
+            .frame(minWidth: 20, minHeight: 16)
+            .background(palette.accent.opacity(0.18), in: Capsule())
+            .fixedSize()
     }
 }
 

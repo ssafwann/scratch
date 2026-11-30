@@ -9,17 +9,23 @@ struct TaskDropPosition {
 
 struct TaskDropGap: Equatable {
     let source: CGRect
+    let rowHeight: CGFloat
     let boundary: CGFloat
 
     var frame: CGRect {
-        let y = boundary > source.maxY ? boundary - source.height : min(boundary, source.minY)
-        return CGRect(x: source.minX, y: y, width: source.width, height: source.height)
+        let y = insertionBoundary >= source.maxY ? insertionBoundary - source.height : insertionBoundary
+        return CGRect(x: source.minX, y: y, width: source.width, height: rowHeight)
     }
 
     func offset(at y: CGFloat) -> CGFloat {
-        if boundary < source.minY, y > boundary, y < source.minY { return source.height }
-        if boundary > source.maxY, y > source.maxY, y < boundary { return -source.height }
-        return 0
+        guard y < source.minY || y > source.maxY else { return 0 }
+        let removal = y > source.maxY ? -source.height : 0
+        let insertion = y > insertionBoundary ? rowHeight : 0
+        return removal + insertion
+    }
+
+    private var insertionBoundary: CGFloat {
+        (source.minY...source.maxY).contains(boundary) ? source.minY : boundary
     }
 }
 
@@ -28,16 +34,20 @@ struct TaskDropGap: Equatable {
 final class TaskDrag {
     nonisolated static let coordinateSpace = "task drag"
     nonisolated static let layoutSpace = "task drag layout"
+    static let repositionAnimation = Animation.easeOut(duration: 0.14)
 
     struct Lift {
         let task: NoteTask
-        let rows: [NoteTask]
         let rowIDs: Set<Int64>
         let parentID: Int64?
+        let subtaskCount: Int
         let frame: CGRect
+        let sourceFrame: CGRect
         let grabOffset: CGPoint
+        let restoreAnimation: Animation?
 
         var indent: CGFloat { task.indentLevel == 1 ? TaskRow.subtaskIndent : 0 }
+        var collapsedHeight: CGFloat { sourceFrame.height - frame.height }
     }
 
     private struct GroupHitTest {
@@ -102,8 +112,8 @@ final class TaskDrag {
             || (subtaskComposerFrame?.id == id && subtaskComposerFrame?.rect.contains(point) == true)
     }
 
-    func update(task: NoteTask, from start: CGPoint, at point: CGPoint, note: NoteTasks) {
-        if lift == nil { begin(task: task, from: start, note: note) }
+    func update(task: NoteTask, from start: CGPoint, at point: CGPoint, note: NoteTasks, reduceMotion: Bool) {
+        if lift == nil { begin(task: task, from: start, note: note, reduceMotion: reduceMotion) }
         guard let lift, lift.task.id == task.id else { return }
         pointer = point
         retarget(lift, at: point, note: note)
@@ -111,15 +121,22 @@ final class TaskDrag {
 
     func finish(taskID id: Int64, at point: CGPoint, note: NoteTasks) {
         guard let lift, lift.task.id == id else { return }
-        defer { cancel() }
-        guard lift.task.listID == note.list.id,
-              let drop = destination(for: lift, at: point, note: note) else { return }
-        if let boundary = drop.boundary, boundary >= lift.frame.minY, boundary <= lift.frame.maxY,
-           drop.position.parentID == lift.parentID { return }
-        note.moveTask(id, to: drop.position)
+        withAnimation(lift.restoreAnimation) {
+            defer { clear() }
+            guard lift.task.listID == note.list.id,
+                  let drop = destination(for: lift, at: point, note: note) else { return }
+            if let boundary = drop.boundary, (lift.sourceFrame.minY...lift.sourceFrame.maxY).contains(boundary),
+               drop.position.parentID == lift.parentID { return }
+            note.moveTask(id, to: drop.position)
+        }
     }
 
     func cancel() {
+        guard let lift else { return }
+        withAnimation(lift.restoreAnimation) { clear() }
+    }
+
+    private func clear() {
         lift = nil
         gap = nil
         targetListID = nil
@@ -140,7 +157,7 @@ final class TaskDrag {
         return gap.offset(at: frame.midY)
     }
 
-    private func begin(task: NoteTask, from start: CGPoint, note: NoteTasks) {
+    private func begin(task: NoteTask, from start: CGPoint, note: NoteTasks, reduceMotion: Bool) {
         guard note.finishRenaming(), note.finishEditing(),
               let first = rowFrames[task.id], !first.isEmpty,
               let group = note.visibleGroups.first(where: { $0.id == task.id || $0.children.contains { $0.id == task.id } })
@@ -150,17 +167,23 @@ final class TaskDrag {
         let last = rows.last.flatMap { rowFrames[$0.id] } ?? first
         let indent = isParent ? 0 : TaskRow.subtaskIndent
         let frame = CGRect(x: first.minX + indent, y: first.minY,
-                           width: first.width - indent, height: last.maxY - first.minY)
-        lift = Lift(task: task, rows: rows, rowIDs: Set(rows.map(\.id)),
-                    parentID: isParent ? nil : group.id, frame: frame,
+                           width: first.width - indent, height: first.height)
+        let sourceFrame = CGRect(x: frame.minX, y: frame.minY, width: frame.width,
+                                 height: max(frame.height, last.maxY - first.minY))
+        let childCount = isParent ? note.subtaskCount(for: task.id) : 0
+        lift = Lift(task: task, rowIDs: Set(rows.map(\.id)), parentID: isParent ? nil : group.id,
+                    subtaskCount: childCount, frame: frame, sourceFrame: sourceFrame,
                     grabOffset: CGPoint(x: start.x - layoutOrigin.x - frame.minX,
-                                        y: start.y - layoutOrigin.y - frame.minY))
+                                        y: start.y - layoutOrigin.y - frame.minY),
+                    restoreAnimation: !reduceMotion && sourceFrame.height > frame.height ? Self.repositionAnimation : nil)
+        gap = TaskDropGap(source: sourceFrame, rowHeight: frame.height, boundary: sourceFrame.minY)
         groupHitTest = nil
     }
 
     private func retarget(_ lift: Lift, at point: CGPoint, note: NoteTasks) {
         let drop = destination(for: lift, at: point, note: note)
-        let nextGap = TaskDropGap(source: lift.frame, boundary: drop?.boundary ?? lift.frame.minY)
+        let nextGap = TaskDropGap(source: lift.sourceFrame, rowHeight: lift.frame.height,
+                                  boundary: drop?.boundary ?? lift.sourceFrame.minY)
         if gap != nextGap { gap = nextGap }
 
         let target = drop?.position.listID

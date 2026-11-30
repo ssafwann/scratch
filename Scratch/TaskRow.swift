@@ -16,6 +16,8 @@ struct TaskRow: View {
     let note: NoteTasks
     let palette: NotePalette
     let isFocused: Bool
+    var draggedSubtaskCount = 0
+    var isDropPlaceholder = false
 
     @State private var isHovered = false
     @State private var isCheckboxHovered = false
@@ -63,8 +65,10 @@ struct TaskRow: View {
                     drag.taskEditorFrame = (task.id, $0)
                 }
             } else {
-                TaskLabel(markdown: rendered, palette: palette, completion: task.isCompleted ? 1 : 0)
+                TaskLabel(markdown: rendered, palette: palette, completion: task.isCompleted ? 1 : 0,
+                          fitsHeight: draggedSubtaskCount > 0)
                     .animation(completionAnimation, value: task.isCompleted)
+                    .opacity(isDropPlaceholder ? 0.55 : 1)
                     .padding(.top, 1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .offset(y: Self.firstLineOpticalOffset)
@@ -73,7 +77,8 @@ struct TaskRow: View {
                             .updating($isDragging) { _, active, _ in active = true }
                             .onChanged { value in
                                 guard isFocused else { return }
-                                drag.update(task: task, from: value.startLocation, at: value.location, note: note)
+                                drag.update(task: task, from: value.startLocation, at: value.location,
+                                            note: note, reduceMotion: reduceMotion)
                             }
                             .onEnded { value in
                                 drag.finish(taskID: task.id, at: value.location, note: note)
@@ -88,18 +93,14 @@ struct TaskRow: View {
                     }
                     .accessibilityHidden(isLifted)
             }
-            Button {
-                note.delete(task)
-            } label: {
-                TaskActionIcon(symbol: .delete, palette: palette)
-                    .frame(width: 22, height: 20)
-                    .contentShape(Rectangle())
+            if draggedSubtaskCount > 0 {
+                NoteCountBadge(title: Text("+\(draggedSubtaskCount.formatted())"), palette: palette)
+                    .padding(.leading, TaskActionIcon.textGap)
+                    .padding(.trailing, 4)
+                    .frame(height: 20)
+            } else {
+                deleteButton
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Delete task")
-            .opacity(isFocused && isHovered && drag.taskID == nil ? 1 : 0)
-            .allowsHitTesting(isFocused && isHovered && drag.taskID == nil)
-            .accessibilityHidden(!isFocused || !isHovered || drag.taskID != nil)
         }
         .padding(.leading, task.indentLevel == 1 ? Self.subtaskIndent : 0)
         .contentShape(Rectangle())
@@ -112,6 +113,22 @@ struct TaskRow: View {
                 if !isDragging, drag.taskID == task.id { drag.cancel() }
             }
         }
+    }
+
+    private var deleteButton: some View {
+        let visible = isFocused && isHovered && drag.taskID == nil
+        return Button {
+            note.delete(task)
+        } label: {
+            TaskActionIcon(symbol: .delete, palette: palette)
+                .frame(width: 22, height: 20)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Delete task")
+        .opacity(visible ? 1 : 0)
+        .allowsHitTesting(visible)
+        .accessibilityHidden(!visible)
     }
 
     private func checkbox(label: String) -> some View {
@@ -187,6 +204,7 @@ private struct TaskLabel: View, Animatable {
     let markdown: AttributedString
     let palette: NotePalette
     nonisolated var completion: Double
+    let fitsHeight: Bool
 
     nonisolated var animatableData: Double {
         get { completion }
@@ -216,14 +234,14 @@ private struct TaskLabel: View, Animatable {
         Text(coloredText)
             .font(.system(size: 13))
             .strikethrough(completion >= 1, pattern: .solid, color: palette.ink.opacity(0.43))
-            .fixedSize(horizontal: false, vertical: true)
+            .fixedSize(horizontal: false, vertical: !fitsHeight)
             .overlay {
                 if completion > 0, completion < 1 {
                     // Use Text's own strikethrough metrics, including on wrapped lines.
                     Text(strikeText)
                         .font(.system(size: 13))
                         .strikethrough(true, pattern: .solid, color: palette.ink.opacity(0.43))
-                        .fixedSize(horizontal: false, vertical: true)
+                        .fixedSize(horizontal: false, vertical: !fitsHeight)
                         .mask(alignment: .leading) {
                             GeometryReader { geometry in
                                 Rectangle().frame(width: geometry.size.width * completion)

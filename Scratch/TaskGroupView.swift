@@ -50,11 +50,14 @@ private struct TaskDragRowPlacement: ViewModifier {
         let offset = drag.rowOffset(for: id)
         let isLifted = drag.lift?.rowIDs.contains(id) == true
         let isDragging = drag.lift != nil
-        let animate = !reduceMotion && !drag.isEdgeScrolling && isDragging
         content
             .opacity(isLifted ? 0 : 1)
             .modifier(TaskDragRowOffset(offset: offset, isDragging: isDragging))
-            .animation(animate ? .easeOut(duration: 0.14) : nil, value: offset)
+            .transaction(value: offset) { transaction in
+                if isDragging {
+                    transaction.animation = reduceMotion || drag.isEdgeScrolling ? nil : TaskDrag.repositionAnimation
+                }
+            }
     }
 }
 
@@ -70,7 +73,7 @@ private struct TaskDragRowOffset: ViewModifier, Animatable {
     func body(content: Content) -> some View {
         // Move the whole row together, including text that suppresses its own animations.
         content.offset(y: offset).transaction {
-            if isDragging { $0.animation = nil }
+            if isDragging || offset != 0 { $0.animation = nil }
         }
     }
 }

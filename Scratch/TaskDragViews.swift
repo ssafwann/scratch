@@ -12,12 +12,9 @@ struct FloatingTaskPreview: View {
                 let shape = RoundedRectangle(cornerRadius: 6)
                 let left = boundedOrigin(pointer.x - lift.grabOffset.x, space: geometry.size.width, length: lift.frame.width)
                 let top = boundedOrigin(pointer.y - lift.grabOffset.y, space: geometry.size.height, length: lift.frame.height)
-                VStack(spacing: 0) {
-                    ForEach(lift.rows) { task in
-                        TaskRow(task: task, note: note, palette: palette, isFocused: false)
-                            .padding(.vertical, taskRowVerticalPadding)
-                    }
-                }
+                TaskRow(task: lift.task, note: note, palette: palette, isFocused: false,
+                        draggedSubtaskCount: lift.subtaskCount)
+                .padding(.vertical, taskRowVerticalPadding)
                 .padding(.leading, -lift.indent)
                 .frame(width: lift.frame.width, height: lift.frame.height, alignment: .topLeading)
                 .background {
@@ -26,6 +23,7 @@ struct FloatingTaskPreview: View {
                         .shadow(color: .black.opacity(0.21), radius: 5, x: 0, y: 2)
                 }
                 .offset(x: left, y: top)
+                .transition(.identity)
             }
         }
         .allowsHitTesting(false)
@@ -40,21 +38,30 @@ struct FloatingTaskPreview: View {
 
 struct TaskDropPlaceholder: View {
     let drag: TaskDrag
-    let accent: Color
+    let note: NoteTasks
+    let palette: NotePalette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if let frame = drag.gap?.frame {
+        if let frame = drag.gap?.frame, let lift = drag.lift {
             let shape = RoundedRectangle(cornerRadius: 6)
-            shape.fill(accent.opacity(0.06))
+            shape.fill(palette.accent.opacity(0.06))
+                .overlay(alignment: .topLeading) {
+                    if lift.subtaskCount > 0 {
+                        TaskRow(task: lift.task, note: note, palette: palette, isFocused: false,
+                                draggedSubtaskCount: lift.subtaskCount, isDropPlaceholder: true)
+                            .padding(.vertical, taskRowVerticalPadding)
+                    }
+                }
                 .overlay {
-                    shape.strokeBorder(accent.opacity(0.46), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                    shape.strokeBorder(palette.accent.opacity(0.46), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                 }
                 .frame(width: frame.width, height: frame.height)
                 .offset(x: frame.minX, y: frame.minY)
-                .animation(reduceMotion || drag.isEdgeScrolling ? nil : .easeOut(duration: 0.14), value: frame)
+                .animation(reduceMotion || drag.isEdgeScrolling ? nil : TaskDrag.repositionAnimation, value: frame)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
+                .transition(.identity)
         }
     }
 }

@@ -110,6 +110,11 @@ final class NoteTasks {
         }
     }
 
+    func subtaskCount(for parentID: Int64) -> Int {
+        guard let index = tasks.firstIndex(where: { $0.id == parentID }) else { return 0 }
+        return tasks.dropFirst(index + 1).prefix { $0.indentLevel == 1 }.count
+    }
+
     func moveTask(_ id: Int64, to destination: TaskDropPosition) {
         update {
             try store.moveTask(id, to: destination.listID, parentID: destination.parentID,
