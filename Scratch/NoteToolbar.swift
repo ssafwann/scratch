@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 struct NoteToolbar: View {
-    private static let outlinedIconSize: CGFloat = 15
+    private static let iconSize: CGFloat = 16
 
     @ObservedObject var note: NoteTasks
     let palette: NotePalette
@@ -23,9 +23,8 @@ struct NoteToolbar: View {
                 button("wand-sparkles", label: "Clear completed tasks", opacity: 0.75, action: note.clearCompleted)
             }
             Spacer()
-            button("chevron-up", label: "Collapse Note", size: 17, action: toggleCollapse)
-            button(isPinned ? "pin-filled" : "pin", label: isPinned ? "Unpin Note" : "Pin Note",
-                   size: isPinned ? 13 : Self.outlinedIconSize, action: togglePin)
+            button("chevron-up", label: "Collapse Note", action: toggleCollapse)
+            button(isPinned ? "pin-filled" : "pin", label: isPinned ? "Unpin Note" : "Pin Note", action: togglePin)
             button("x", label: "Close", action: close)
         }
         .padding(.horizontal, NotePresentation.contentPadding)
@@ -39,7 +38,7 @@ struct NoteToolbar: View {
                 themeIcon("sun", visible: !isDark, hiddenAngle: -90)
                 themeIcon("moon", visible: isDark, hiddenAngle: 90)
             }
-            .frame(width: 16, height: 16)
+            .frame(width: Self.iconSize, height: Self.iconSize)
             .accessibilityHidden(true)
         }
         .buttonStyle(ToolbarButtonStyle())
@@ -48,11 +47,7 @@ struct NoteToolbar: View {
     }
 
     private func themeIcon(_ name: String, visible: Bool, hiddenAngle: Double) -> some View {
-        Image(name)
-            .resizable()
-            .renderingMode(.template)
-            .foregroundStyle(palette.accent)
-            .frame(width: 16, height: 16)
+        toolbarIcon(name)
             .animation(reduceMotion ? nil : NoteAppearance.ease(duration: 0.30)) { icon in
                 icon.rotationEffect(.degrees(visible ? 0 : hiddenAngle))
                     .scaleEffect(visible ? 1 : 0.4)
@@ -79,10 +74,12 @@ struct NoteToolbar: View {
 
     private var filterIcon: NSImage {
         let tint = NSColor(palette.accent)
-        let size = Self.outlinedIconSize
+        let size = Self.iconSize
+        let configuration = NSImage.SymbolConfiguration(pointSize: size, weight: .medium)
         return NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
             guard let source = NSImage(systemSymbolName: "line.horizontal.3.decrease.circle",
-                                       accessibilityDescription: nil) else { return false }
+                                       accessibilityDescription: nil)?.withSymbolConfiguration(configuration)
+            else { return false }
             source.draw(in: rect)
             tint.setFill()
             rect.fill(using: .sourceAtop)
@@ -97,14 +94,17 @@ struct NoteToolbar: View {
         )
     }
 
-    private func button(_ name: String, label: String, size: CGFloat = Self.outlinedIconSize, opacity: Double = 1,
-                        action: @escaping () -> Void) -> some View {
+    private func toolbarIcon(_ name: String, opacity: Double = 1) -> some View {
+        Image(name)
+            .resizable()
+            .renderingMode(.template)
+            .foregroundStyle(palette.accent.opacity(opacity))
+            .frame(width: Self.iconSize, height: Self.iconSize)
+    }
+
+    private func button(_ name: String, label: String, opacity: Double = 1, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(name)
-                .resizable()
-                .renderingMode(.template)
-                .foregroundStyle(palette.accent.opacity(opacity))
-                .frame(width: size, height: size)
+            toolbarIcon(name, opacity: opacity)
         }
         .buttonStyle(ToolbarButtonStyle())
         .accessibilityLabel(label)
