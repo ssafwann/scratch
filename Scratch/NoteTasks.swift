@@ -11,6 +11,7 @@ final class NoteTasks: ObservableObject {
     struct TaskGroup: Identifiable {
         let parent: NoteTask
         var children: [NoteTask] = []
+        var hasCompletedSubtasks = false
         var id: Int64 { parent.id }
     }
 
@@ -72,7 +73,8 @@ final class NoteTasks: ObservableObject {
             }
         }
         return arranged(groups) { $0.parent.isCompleted }.map { group in
-            TaskGroup(parent: group.parent, children: arranged(group.children, isCompleted: \.isCompleted))
+            TaskGroup(parent: group.parent, children: arranged(group.children, isCompleted: \.isCompleted),
+                      hasCompletedSubtasks: group.children.contains(where: \.isCompleted))
         }
     }
 

@@ -2,6 +2,8 @@ import AppKit
 import SwiftUI
 
 struct NoteToolbar: View {
+    private static let iconSize: CGFloat = 16
+
     @ObservedObject var note: NoteTasks
     let palette: NotePalette
     let isDark: Bool
@@ -11,22 +13,49 @@ struct NoteToolbar: View {
     let togglePin: () -> Void
     let close: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         HStack(spacing: 6) {
-            button(isDark ? "moon" : "sun", label: isDark ? "Switch to light mode" : "Switch to dark mode",
-                   action: toggleAppearance)
+            themeButton
             completedMenu
             if note.hasCompletedTasks {
-                button("wand-sparkles", label: "Clear completed tasks", action: note.clearCompleted)
+                button("wand-sparkles", label: "Clear completed tasks", opacity: 0.75, action: note.clearCompleted)
             }
             Spacer()
             button("chevron-up", label: "Collapse Note", action: toggleCollapse)
-            button("pin", label: isPinned ? "Unpin Note" : "Pin Note", action: togglePin)
-                .opacity(isPinned ? 1 : 0.6)
+            button(isPinned ? "pin-filled" : "pin", label: isPinned ? "Unpin Note" : "Pin Note",
+                   size: 15, action: togglePin)
             button("x", label: "Close", action: close)
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, NotePresentation.contentPadding)
         .environment(\.colorScheme, isDark ? .dark : .light)
+    }
+
+    private var themeButton: some View {
+        let label = isDark ? "Switch to light mode" : "Switch to dark mode"
+        return Button(action: toggleAppearance) {
+            ZStack {
+                themeIcon("sun", visible: !isDark, hiddenAngle: -90)
+                themeIcon("moon", visible: isDark, hiddenAngle: 90)
+            }
+            .frame(width: Self.iconSize, height: Self.iconSize)
+            .accessibilityHidden(true)
+        }
+        .buttonStyle(ToolbarButtonStyle())
+        .accessibilityLabel(label)
+        .help(label)
+    }
+
+    private func themeIcon(_ name: String, visible: Bool, hiddenAngle: Double) -> some View {
+        toolbarIcon(name)
+            .animation(reduceMotion ? nil : NoteAppearance.ease(duration: 0.30)) { icon in
+                icon.rotationEffect(.degrees(visible ? 0 : hiddenAngle))
+                    .scaleEffect(visible ? 1 : 0.4)
+            }
+            .animation(reduceMotion ? nil : NoteAppearance.ease(duration: 0.25)) { icon in
+                icon.opacity(visible ? 1 : 0)
+            }
     }
 
     private var completedMenu: some View {
@@ -36,18 +65,22 @@ struct NoteToolbar: View {
         } label: {
             Image(nsImage: filterIcon)
         }
-        .menuStyle(.borderlessButton)
+        .menuStyle(.button)
         .menuIndicator(.hidden)
+        .buttonStyle(ToolbarButtonStyle())
         .fixedSize()
-        .frame(width: 26, height: 26)
         .accessibilityLabel("Completed tasks")
         .help("Completed tasks")
     }
 
     private var filterIcon: NSImage {
         let tint = NSColor(palette.accent)
-        return NSImage(size: NSSize(width: 16, height: 16), flipped: false) { rect in
-            guard let source = NSImage(named: "list-filter") else { return false }
+        let size = Self.iconSize
+        let configuration = NSImage.SymbolConfiguration(pointSize: size, weight: .medium)
+        return NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
+            guard let source = NSImage(systemSymbolName: "line.horizontal.3.decrease.circle",
+                                       accessibilityDescription: nil)?.withSymbolConfiguration(configuration)
+            else { return false }
             source.draw(in: rect)
             tint.setFill()
             rect.fill(using: .sourceAtop)
@@ -62,20 +95,42 @@ struct NoteToolbar: View {
         )
     }
 
-    private func button(_ name: String, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { icon(name) }
-            .buttonStyle(.plain)
-            .accessibilityLabel(label)
-            .help(label)
-    }
-
-    private func icon(_ name: String) -> some View {
+    private func toolbarIcon(_ name: String, size: CGFloat = Self.iconSize, opacity: Double = 1) -> some View {
         Image(name)
             .resizable()
             .renderingMode(.template)
-            .foregroundStyle(palette.accent)
-            .frame(width: 16, height: 16)
-            .frame(width: 26, height: 26)
+            .foregroundStyle(palette.accent.opacity(opacity))
+            .frame(width: size, height: size)
+    }
+
+    private func button(_ name: String, label: String, size: CGFloat = Self.iconSize, opacity: Double = 1,
+                        action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            toolbarIcon(name, size: size, opacity: opacity)
+        }
+        .buttonStyle(ToolbarButtonStyle())
+        .accessibilityLabel(label)
+        .help(label)
+    }
+}
+
+private struct ToolbarButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.modifier(ToolbarButtonFeedback(isPressed: configuration.isPressed))
+    }
+}
+
+private struct ToolbarButtonFeedback: ViewModifier {
+    let isPressed: Bool
+
+    @State private var isHovered = false
+
+    func body(content: Content) -> some View {
+        let tintOpacity = isPressed ? 0.58 : (isHovered ? 0.70 : 1)
+        return content
+            .opacity(tintOpacity)
+            .frame(width: 24, height: 24)
             .contentShape(Rectangle())
+            .onHover { isHovered = $0 }
     }
 }

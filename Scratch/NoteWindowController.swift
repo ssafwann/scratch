@@ -19,6 +19,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
     private static let frameKey = "noteFrame"
     private static let pinnedKey = "notePinned"
     private static let revealAnimation = Animation.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.18)
+    private static let defaultSize = NSSize(width: 320, height: 360)
     private static let minimumSize = NSSize(width: 280, height: 200)
 
     private let defaults: UserDefaults
@@ -26,7 +27,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
     private let note: NoteTasks
     private let didClose: () -> Void
     private var footerHeight = NotePresentation.footerHeight
-    private var expandedHeight: CGFloat = 382
+    private var expandedHeight = defaultSize.height
     private var transitionID = 0
     private var isTransitioning = false
 
@@ -40,7 +41,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         presentation = NotePresentation(isPinned: pinned)
 
         let panel = NotePanel(
-            contentRect: NSRect(x: 0, y: 0, width: 340, height: 382),
+            contentRect: NSRect(origin: .zero, size: Self.defaultSize),
             styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -63,7 +64,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         panel.isMovableByWindowBackground = true
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
+        panel.hasShadow = false
 
         let hostingView = NSHostingView(rootView: NoteView(
             presentation: presentation,
@@ -209,8 +210,8 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         var target = base
         if layout.isCompact {
             expandedHeight = base.height
-            target.size.height = NotePresentation.headerHeight
-            target.origin.y = base.maxY - NotePresentation.toolbarRestHeight - target.height
+            target.size.height = NotePresentation.collapsedHeight
+            target.origin.y = base.maxY - collapsedTopOffset - target.height
         } else {
             target.size.height += layout.top + layout.bottom
             target.origin.y -= layout.bottom
@@ -223,25 +224,29 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         panel.minSize = minimum
         panel.contentMinSize = minimum
         panel.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude,
-                               height: layout.isCompact ? NotePresentation.headerHeight : CGFloat.greatestFiniteMagnitude)
+                               height: layout.isCompact ? NotePresentation.collapsedHeight : CGFloat.greatestFiniteMagnitude)
         panel.setFrame(target, display: true, animate: false)
     }
 
     private func noteFrame(in frame: NSRect) -> NSRect {
         let layout = presentation.windowLayout
         if layout.isCompact {
-            let top = frame.maxY + NotePresentation.toolbarRestHeight
+            let top = frame.maxY + collapsedTopOffset
             return NSRect(x: frame.minX, y: top - expandedHeight, width: frame.width, height: expandedHeight)
         }
         return NSRect(x: frame.minX, y: frame.minY + layout.bottom,
                       width: frame.width, height: frame.height - layout.top - layout.bottom)
     }
 
+    private var collapsedTopOffset: CGFloat {
+        NotePresentation.toolbarRestHeight - NotePresentation.collapsedHeaderOffset
+    }
+
     private func clampedWindowSize(_ size: NSSize) -> NSSize {
         let layout = presentation.windowLayout
         let minimumHeight = Self.minimumSize.height + layout.top + layout.bottom
         return NSSize(width: max(size.width, Self.minimumSize.width),
-                      height: layout.isCompact ? NotePresentation.headerHeight : max(size.height, minimumHeight))
+                      height: layout.isCompact ? NotePresentation.collapsedHeight : max(size.height, minimumHeight))
     }
 
     private func restoreFrame(of panel: NSPanel) {

@@ -19,7 +19,7 @@
 
 ## Tasks
 
-- The focused footer has an “Add task…” input, the note background, and a subtle top separator.
+- The focused footer has an “Add task…” input, a circular plus button, the note background, and a subtle top separator. The plus focuses the input or adds the current draft.
 - Tasks have square checkboxes. Completed tasks use strikethrough. Click task text to edit. Shift+Enter inserts a newline.
 - Support inline Markdown in tasks for **bold**, *italic*, `code`, ~~strikethrough~~, and [links](https://example.com). Bold marks an important task.
 - In a focused note, hovering over a task reveals a filled X on the right. Reserve its space to prevent layout shifts. Deletion is immediate and permanent.

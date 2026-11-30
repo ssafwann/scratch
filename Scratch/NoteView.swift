@@ -2,10 +2,17 @@ import SwiftUI
 
 @MainActor
 final class NotePresentation: ObservableObject {
-    static let toolbarHeight: CGFloat = 38
+    static let toolbarRowHeight: CGFloat = 28
+    static let toolbarTopPadding: CGFloat = 7
+    static let toolbarHeight = toolbarRowHeight + toolbarTopPadding
     static let toolbarRestHeight: CGFloat = 8
     static let headerHeight: CGFloat = 34
-    static let footerHeight: CGFloat = 44
+    static let collapsedBarHeight: CGFloat = 42
+    static let collapsedInset: CGFloat = 4
+    static let collapsedHeight = collapsedBarHeight + 2 * collapsedInset
+    static let collapsedHeaderOffset = (collapsedHeight - headerHeight) / 2
+    static let footerHeight: CGFloat = 48
+    static let contentPadding: CGFloat = 16
 
     struct WindowLayout: Equatable {
         var top: CGFloat = 0
@@ -35,25 +42,75 @@ struct NoteView: View {
     let resizeFooter: (CGFloat) -> Void
 
     @Environment(\.colorScheme) private var systemColorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("noteAppearance") private var appearance = NoteAppearance.system
+    @State private var themeListID: Int64?
+
+    var body: some View {
+        let colorScheme = appearance.colorScheme ?? systemColorScheme
+        let isDark = colorScheme == .dark
+        NoteContent(presentation: presentation, note: note, togglePin: togglePin, close: close,
+                    toggleCollapse: toggleCollapse, resizeFooter: resizeFooter, isDark: isDark,
+                    toggleAppearance: {
+                        themeListID = note.list.id
+                        appearance = isDark ? .light : .dark
+                    },
+                    themeListID: themeListID, darkness: isDark ? 1 : 0)
+            .transaction(value: colorScheme) { transaction in
+                guard !reduceMotion, themeListID == note.list.id else { return }
+                transaction.animation = NoteAppearance.ease(duration: 0.25)
+                transaction[PaletteTransitionKey.self] = true
+            }
+            .onChange(of: note.list.id) { _, _ in themeListID = nil }
+    }
+}
+
+private struct PaletteTransitionKey: TransactionKey {
+    static let defaultValue = false
+}
+
+private struct NoteContent: View, Animatable {
+    @ObservedObject var presentation: NotePresentation
+    @ObservedObject var note: NoteTasks
+    let togglePin: () -> Void
+    let close: () -> Void
+    let toggleCollapse: () -> Void
+    let resizeFooter: (CGFloat) -> Void
+    let isDark: Bool
+    let toggleAppearance: () -> Void
+    let themeListID: Int64?
+    nonisolated var darkness: Double
+
+    nonisolated var animatableData: Double {
+        get { darkness }
+        set { darkness = newValue }
+    }
 
     @State private var drag = TaskDrag()
     @State private var drafts: [Int64: String] = [:]
+    @State private var footerFocusRequest = 0
 
-    private var colorScheme: ColorScheme { appearance.colorScheme ?? systemColorScheme }
+    private let noteShape = RoundedRectangle(cornerRadius: 11)
+    private let borderWidth: CGFloat = 1
+    private let separatorHeight: CGFloat = 0.5
+    // Keep the drawn corners inside AppKit's larger corner clip.
+    private let panelInset: CGFloat = 2
 
     private var palette: NotePalette {
-        NotePalette.forList(at: note.activeIndex, colorScheme: colorScheme)
+        let progress = themeListID == note.list.id ? darkness : (isDark ? 1 : 0)
+        return NotePalette.forList(at: note.activeIndex, darkness: progress)
     }
 
     var body: some View {
         GeometryReader { geometry in
             let layout = presentation.windowLayout
             let topSpace = layout.isCompact ? 0 : layout.top + NotePresentation.toolbarRestHeight
-            let hiddenTop = presentation.showsEdges ? 0 : presentation.showsTasks ? layout.top : topSpace
+            let collapsedTop = layout.isCompact ? 0 : topSpace - NotePresentation.collapsedHeaderOffset
+            let hiddenTop = presentation.showsEdges ? 0 : presentation.showsTasks ? layout.top : collapsedTop
             let hiddenBottom = presentation.showsTasks
                 ? (presentation.showsEdges ? 0 : layout.bottom)
-                : max(0, geometry.size.height - topSpace - NotePresentation.headerHeight)
+                : max(0, geometry.size.height - collapsedTop - NotePresentation.collapsedHeight)
+            let inset = presentation.showsTasks ? panelInset : NotePresentation.collapsedInset
 
             // The window reserves these slots before the reveal. Only the mask and the
             // controls animate, so the title and the scroll view keep their coordinates.
@@ -61,21 +118,30 @@ struct NoteView: View {
                 toolbarSlot(height: topSpace)
                 header
                 taskList
+                    .frame(height: layout.isCompact ? 0 : nil, alignment: .top)
+                    .clipped()
+                    .padding(.top, layout.isCompact ? 0 : -1)
                 footerSlot(height: layout.bottom)
             }
             .background(palette.paper)
             .mask {
-                RoundedRectangle(cornerRadius: 12)
+                noteShape
                     .padding(.top, hiddenTop)
                     .padding(.bottom, hiddenBottom)
+                    .padding(inset)
             }
             .overlay {
-                RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(palette.accent.opacity(0.22), lineWidth: 0.5)
+                noteShape
+                    .strokeBorder(palette.accent.opacity(0.22), lineWidth: borderWidth)
                     .padding(.top, hiddenTop)
                     .padding(.bottom, hiddenBottom)
+                    .padding(inset)
                     .allowsHitTesting(false)
             }
+        }
+        .transaction { transaction in
+            // The palette already contains this frame's colors. Draw them directly.
+            if transaction[PaletteTransitionKey.self] { transaction.animation = nil }
         }
         .ignoresSafeArea(.container, edges: .top)
         .coordinateSpace(name: TaskDrag.coordinateSpace)
@@ -94,19 +160,21 @@ struct NoteView: View {
                     TaskGroupView(group: group, note: note, palette: palette, isFocused: presentation.isFocused)
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 7)
+            .padding(.horizontal, NotePresentation.contentPadding)
+            // Offset the first row's padding to keep its resting gap at 13 points.
+            .padding(.top, -0.5)
+            // Keep the gap after the final row inside the scrollable content.
+            .padding(.bottom, 12.5 + (presentation.showsEdges ? 0 : panelInset))
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .id(note.list.id)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TaskDrag.coordinateSpace)) } action: {
             drag.viewport = $0
         }
+        .padding(.top, 8 + separatorHeight)
         .overlay(alignment: .top) {
-            Rectangle()
-                .fill(palette.accent.opacity(0.22))
-                .frame(height: 0.5)
-                .padding(.horizontal, 14)
+            separator
+                .padding(.horizontal, NotePresentation.contentPadding)
                 .opacity(presentation.showsTasks ? 1 : 0)
                 .allowsHitTesting(false)
         }
@@ -114,16 +182,24 @@ struct NoteView: View {
         .accessibilityHidden(presentation.isCollapsed)
     }
 
+    private var separator: some View {
+        Rectangle()
+            .fill(palette.accent.opacity(0.22))
+            .frame(height: separatorHeight)
+    }
+
     private func toolbarSlot(height: CGFloat) -> some View {
         let visibleHeight = presentation.showsEdges ? height : NotePresentation.toolbarRestHeight
         return Color.clear
             .frame(height: height)
             .overlay(alignment: .bottom) {
-                NoteToolbar(note: note, palette: palette, isDark: colorScheme == .dark,
+                NoteToolbar(note: note, palette: palette, isDark: isDark,
                             isPinned: presentation.isPinned,
-                            toggleAppearance: { appearance = colorScheme == .dark ? .light : .dark },
+                            toggleAppearance: toggleAppearance,
                             toggleCollapse: toggleCollapse, togglePin: togglePin, close: close)
-                    .frame(height: visibleHeight)
+                    .frame(height: NotePresentation.toolbarRowHeight)
+                    .padding(.top, NotePresentation.toolbarTopPadding)
+                    .frame(height: visibleHeight, alignment: .bottom)
                     .clipped()
                     .opacity(presentation.showsEdges ? 1 : 0)
                     .allowsHitTesting(controlsInteractive)
@@ -152,7 +228,8 @@ struct NoteView: View {
     }
 
     private var header: some View {
-        Group {
+        let insetAdjustment = presentation.showsTasks ? 0 : NotePresentation.collapsedInset - panelInset
+        return Group {
             if presentation.isCollapsed {
                 Button(action: toggleCollapse) {
                     HStack(spacing: 6) {
@@ -168,17 +245,11 @@ struct NoteView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Expand \(note.list.name)")
             } else {
-                HStack(spacing: 6) {
-                    ListTabs(note: note, palette: palette, isFocused: presentation.isFocused)
-                    if !presentation.isFocused {
-                        Spacer(minLength: 6)
-                        remainingPill
-                    }
-                }
+                ListTabs(note: note, palette: palette, isFocused: presentation.isFocused, countPill: remainingPill)
             }
         }
-        .padding(.horizontal, 14)
-        .frame(height: NotePresentation.headerHeight)
+        .padding(.horizontal, NotePresentation.contentPadding + insetAdjustment)
+        .frame(height: presentation.windowLayout.isCompact ? NotePresentation.collapsedHeight : NotePresentation.headerHeight)
     }
 
     private var remainingPill: some View {
@@ -186,24 +257,42 @@ struct NoteView: View {
         return Text(remaining, format: .number)
             .font(.system(size: 11, weight: .medium).monospacedDigit())
             .foregroundStyle(palette.accent)
-            .frame(minWidth: 26, minHeight: 18)
+            .padding(.horizontal, 6)
+            .frame(minWidth: 20, minHeight: 16)
             .background(palette.accent.opacity(0.18), in: Capsule())
             .fixedSize()
             .accessibilityLabel("\(remaining) uncompleted tasks")
     }
 
     private var footer: some View {
+        let actionHeight: CGFloat = 24
+        let bottomInset = panelInset + borderWidth
+        let verticalPadding = (NotePresentation.footerHeight - separatorHeight - actionHeight - bottomInset) / 2
         let listID = note.list.id
         let draft = Binding(get: { drafts[listID, default: ""] }, set: { drafts[listID] = $0 })
+        let hasDraft = !draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let submit = {
+            guard note.finishRenaming(), note.finishEditing(), note.add(draft.wrappedValue) else { return }
+            drafts.removeValue(forKey: listID)
+        }
         return VStack(alignment: .leading, spacing: 0) {
-            Rectangle()
-                .fill(palette.accent.opacity(0.22))
-                .frame(height: 1)
-            TaskTextField(placeholder: "Add task…", text: draft, palette: palette, isEnabled: controlsInteractive) {
-                guard note.finishRenaming(), note.finishEditing(), note.add(draft.wrappedValue) else { return }
-                drafts.removeValue(forKey: listID)
+            separator
+            HStack(spacing: 0) {
+                Button {
+                    if hasDraft { submit() }
+                    footerFocusRequest += 1
+                } label: {
+                    TaskActionIcon(symbol: .add, palette: palette)
+                        .frame(width: TaskRow.leadingIconColumnWidth, height: actionHeight, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Add task")
+                TaskTextField(placeholder: "Add task…", text: draft, palette: palette, isEnabled: controlsInteractive,
+                              focusRequest: footerFocusRequest, submit: submit)
             }
-            .padding(.vertical, 12)
+            .padding(.vertical, verticalPadding)
+            .padding(.bottom, bottomInset)
             if let error = note.errorMessage {
                 Text(error)
                     .font(.caption)
@@ -211,11 +300,11 @@ struct NoteView: View {
                     .padding(.bottom, 8)
             }
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, NotePresentation.contentPadding)
     }
 }
 
-private enum NoteAppearance: String {
+enum NoteAppearance: String {
     case system, light, dark
 
     var colorScheme: ColorScheme? {
@@ -224,5 +313,9 @@ private enum NoteAppearance: String {
         case .light: .light
         case .dark: .dark
         }
+    }
+
+    static func ease(duration: Double) -> Animation {
+        .timingCurve(0.25, 0.1, 0.25, 1, duration: duration)
     }
 }

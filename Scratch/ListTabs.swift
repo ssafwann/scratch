@@ -1,33 +1,71 @@
 import SwiftUI
 
-struct ListTabs: View {
+struct ListTabs<CountPill: View>: View {
+    private static var tabWidth: CGFloat { 14 }
+    private static var hoverAnimation: Animation { .easeInOut(duration: 0.12) }
+    private static var focusAnimation: Animation { .easeInOut(duration: 0.18) }
+
     @ObservedObject var note: NoteTasks
     let palette: NotePalette
     let isFocused: Bool
+    let countPill: CountPill
 
     @State private var hoveredIndex: Int?
     @Environment(TaskDrag.self) private var drag
 
+    private var previewIndex: Int? {
+        guard isFocused else { return nil }
+        if let targetListID = drag.targetListID {
+            return note.lists.firstIndex { $0.id == targetListID }
+        }
+        return hoveredIndex
+    }
+
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 10) {
             title
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(palette.ink)
                 .lineLimit(1)
-                .layoutPriority(1)
-            if isFocused {
-                Spacer(minLength: 0)
-                HStack(spacing: 0) {
-                    ForEach(note.lists.indices, id: \.self) { index in
-                        tab(at: index)
-                    }
-                }
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            ZStack(alignment: .trailing) {
+                dots
+                    .opacity(isFocused ? 1 : 0)
+                    .allowsHitTesting(isFocused)
+                    .accessibilityHidden(!isFocused)
+                countPill
+                    .opacity(isFocused ? 0 : 1)
+                    .accessibilityHidden(isFocused)
+                    .allowsHitTesting(false)
             }
+            .fixedSize()
+            .animation(Self.focusAnimation, value: isFocused)
         }
         .onChange(of: isFocused) { _, focused in
             if !focused { hoveredIndex = nil }
         }
-        .onChange(of: note.activeIndex) { _, _ in hoveredIndex = nil }
+    }
+
+    private var dots: some View {
+        HStack(spacing: 0) {
+            ForEach(note.lists.indices, id: \.self) { index in
+                tab(at: index)
+            }
+        }
+        .contentShape(Rectangle())
+        .onContinuousHover { phase in
+            guard isFocused else { return }
+            switch phase {
+            case .active(let location):
+                let index = Int(floor(location.x / Self.tabWidth))
+                if note.lists.indices.contains(index), hoveredIndex != index {
+                    hoveredIndex = index
+                }
+            case .ended:
+                hoveredIndex = nil
+            }
+        }
     }
 
     @ViewBuilder private var title: some View {
@@ -37,12 +75,15 @@ struct ListTabs: View {
                 note.finishRenaming()
             }
         } else if isFocused {
+            let preview = previewIndex
+            let isPreview = preview != nil && preview != note.activeIndex
             Button {
-                hoveredIndex = nil
                 note.beginRenaming()
             } label: {
-                Text(hoveredIndex.map { note.lists[$0].name } ?? note.list.name)
-                    .opacity(hoveredIndex == nil || hoveredIndex == note.activeIndex ? 1 : 0.65)
+                Text(preview.map { note.lists[$0].name } ?? note.list.name)
+                    .contentTransition(.identity)
+                    .opacity(isPreview ? 0.55 : 1)
+                    .animation(Self.hoverAnimation, value: isPreview)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Rename \(note.list.name)")
@@ -53,7 +94,7 @@ struct ListTabs: View {
 
     private func tab(at index: Int) -> some View {
         let selected = note.activeIndex == index
-        let hovered = hoveredIndex == index
+        let hovered = isFocused && hoveredIndex == index
         let targeted = drag.targetListID == note.lists[index].id
         return Button {
             note.selectList(at: index)
@@ -63,16 +104,14 @@ struct ListTabs: View {
                 .opacity(targeted || selected ? 1 : hovered ? 0.85 : 0.3)
                 .frame(width: 6, height: 6)
                 .scaleEffect(targeted ? 1.9 : hovered ? 1.35 : 1)
-                .frame(width: 14, height: 28)
+                .animation(Self.hoverAnimation, value: hovered)
+                .animation(Self.hoverAnimation, value: targeted)
+                .frame(width: Self.tabWidth, height: 28)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(note.lists[index].name), list \(index + 1)")
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .onHover { inside in
-            if inside { hoveredIndex = index }
-            else if hoveredIndex == index { hoveredIndex = nil }
-        }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TaskDrag.coordinateSpace)) } action: {
             drag.tabFrames[note.lists[index].id] = $0
         }

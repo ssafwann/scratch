@@ -1,6 +1,8 @@
 import ScratchData
 import SwiftUI
 
+private let rowVerticalPadding: CGFloat = 3
+
 struct TaskGroupView: View {
     let group: NoteTasks.TaskGroup
     @ObservedObject var note: NoteTasks
@@ -11,7 +13,7 @@ struct TaskGroupView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            row(group.parent)
+            row(group.parent, hasCompletedSubtasks: group.hasCompletedSubtasks)
             ForEach(group.children) { child in
                 row(child)
             }
@@ -37,9 +39,10 @@ struct TaskGroupView: View {
         }
     }
 
-    private func row(_ task: NoteTask) -> some View {
-        TaskRow(task: task, note: note, palette: palette, isFocused: isFocused)
-            .padding(.vertical, 5)
+    private func row(_ task: NoteTask, hasCompletedSubtasks: Bool = false) -> some View {
+        TaskRow(task: task, note: note, palette: palette, isFocused: isFocused,
+                hasCompletedSubtasks: hasCompletedSubtasks)
+            .padding(.vertical, rowVerticalPadding)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TaskDrag.coordinateSpace)) } action: {
                 drag.rowFrames[task.id] = $0
             }
@@ -56,8 +59,8 @@ private struct AddSubtaskRow: View {
     var body: some View {
         Group {
             if isAdding {
-                HStack(spacing: 10) {
-                    icon
+                HStack(spacing: TaskActionIcon.textGap) {
+                    addIcon
                     TaskTextField(placeholder: "Add subtask", text: $text, palette: palette,
                                   autofocus: true, cancel: close) {
                         if add(text) { close() }
@@ -67,33 +70,52 @@ private struct AddSubtaskRow: View {
                 Button {
                     isAdding = true
                 } label: {
-                    HStack(spacing: 10) {
-                        icon
+                    HStack(spacing: TaskActionIcon.textGap) {
+                        addIcon
                         Text("Add subtask")
-                            .font(.system(size: 14))
+                            .font(.system(size: 13))
                     }
+                    .frame(minHeight: 20)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
-        .foregroundStyle(palette.accent.opacity(0.62))
+        .foregroundStyle(palette.composerTint)
         .padding(.leading, TaskRow.subtaskIndent)
         .padding(.trailing, 22)
-        .padding(.vertical, 5)
+        .padding(.vertical, rowVerticalPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var icon: some View {
-        Image("add-subtask")
-            .resizable()
-            .renderingMode(.template)
-            .frame(width: 14, height: 14)
-            .accessibilityHidden(true)
+    private var addIcon: some View {
+        TaskActionIcon(symbol: .add, palette: palette)
     }
 
     private func close() {
         text = ""
         isAdding = false
+    }
+}
+
+struct TaskActionIcon: View {
+    enum Symbol: String {
+        case add = "add-subtask"
+        case delete = "delete-task"
+    }
+
+    static let textGap: CGFloat = 8
+
+    let symbol: Symbol
+    let palette: NotePalette
+
+    var body: some View {
+        let size: CGFloat = symbol == .add ? TaskRow.checkboxSize : 14
+        Image(symbol.rawValue)
+            .resizable()
+            .renderingMode(.template)
+            .foregroundStyle(palette.accent.opacity(0.45))
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
     }
 }
