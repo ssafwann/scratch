@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import ScratchData
 import Testing
 
@@ -44,20 +45,61 @@ struct TaskStoreTests {
         let parent = try store.addTask("Parent", to: 1)
         let first = try store.addTask("First", to: 1, parentID: parent.id)
         try store.addTask("Second", to: 1, parentID: parent.id)
-        try store.addTask("Unrelated", to: 1)
+        let unrelated = try store.addTask("Unrelated", to: 1)
 
         try store.toggleTask(parent.id)
         #expect(try store.tasks(in: 1).map(\.isCompleted) == [true, true, true, false])
         try store.toggleTask(first.id)
         #expect(try store.tasks(in: 1).map(\.isCompleted) == [false, false, true, false])
-        try store.toggleTask(parent.id)
-        let unrelated = try #require(store.tasks(in: 1).last)
+        try store.toggleTask(first.id)
+        #expect(try store.tasks(in: 1).map(\.isCompleted) == [true, true, true, false])
         try store.toggleTask(unrelated.id)
         try store.toggleTask(parent.id)
         #expect(try store.tasks(in: 1).map(\.isCompleted) == [false, false, false, true])
         try store.toggleTask(parent.id)
         try store.addTask("New child", to: 1, parentID: parent.id)
         #expect(try store.tasks(in: 1).map(\.isCompleted) == [false, true, true, false, true])
+    }
+
+    @Test func movingAndDeletingSubtasksRecalculatesParentCompletion() throws {
+        let store = try TaskStore()
+        let source = try store.addTask("Source", to: 1)
+        let checked = try store.addTask("Checked child", to: 1, parentID: source.id)
+        let open = try store.addTask("Open child", to: 1, parentID: source.id)
+        let destination = try store.addTask("Destination", to: 2)
+        try store.addTask("Destination child", to: 2, parentID: destination.id)
+        try store.toggleTask(checked.id)
+        try store.toggleTask(destination.id)
+
+        try store.moveTask(open.id, to: 2, parentID: destination.id)
+        #expect(try store.tasks(in: 1).map(\.isCompleted) == [true, true])
+        #expect(try store.tasks(in: 2).map(\.isCompleted) == [false, true, false])
+
+        try store.deleteTask(open.id)
+        #expect(try store.tasks(in: 2).map(\.isCompleted) == [true, true])
+        try store.deleteTask(checked.id)
+        #expect(try store.tasks(in: 1).map(\.isCompleted) == [true])
+    }
+
+    @Test func reopeningAnOlderDatabaseCompletesParentsWithAllSubtasksChecked() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appendingPathComponent("test.sqlite").path
+        let store = try TaskStore(path: path)
+        let parent = try store.addTask("Parent", to: 1)
+        let checked = try store.addTask("Checked child", to: 1, parentID: parent.id)
+        try store.addTask("Standalone", to: 1)
+
+        let database = try DatabaseQueue(path: path)
+        try database.write { db in
+            try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = ?",
+                           arguments: ["completeParentsWithCompletedSubtasks"])
+            try db.execute(sql: "UPDATE tasks SET isCompleted = 1 WHERE id = ?", arguments: [checked.id])
+        }
+
+        let reopened = try TaskStore(path: path)
+        #expect(try reopened.tasks(in: 1).map(\.isCompleted) == [true, true, false])
     }
 
     @Test func reordersAndMovesTheWholeParentGroupBetweenLists() throws {

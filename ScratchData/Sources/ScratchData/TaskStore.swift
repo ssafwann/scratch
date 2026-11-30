@@ -38,6 +38,19 @@ public final class TaskStore: Sendable {
                 CREATE INDEX taskOrder ON tasks (listID, position);
                 """)
         }
+        migrator.registerMigration("completeParentsWithCompletedSubtasks") { db in
+            let parentIDs = try Int64.fetchAll(db, sql: """
+                SELECT parent.id FROM tasks AS parent
+                WHERE parent.indentLevel = 0 AND parent.isCompleted = 0 AND EXISTS (
+                    SELECT 1 FROM tasks AS child
+                    WHERE child.listID = parent.listID AND child.position = parent.position + 1
+                        AND child.indentLevel = 1 AND child.isCompleted = 1
+                )
+                """)
+            for id in parentIDs {
+                try Self.updateParentCompletion(id, db: db)
+            }
+        }
         try migrator.migrate(database)
     }
 
@@ -115,15 +128,7 @@ public final class TaskStore: Sendable {
                     """, arguments: [completed, task.listID, task.position, end, completed])
             } else {
                 try Self.setCompletion(completed, of: id, db: db)
-            }
-            if !completed, task.indentLevel == 1 {
-                try db.execute(sql: """
-                    UPDATE tasks SET isCompleted = 0
-                    WHERE isCompleted = 1 AND id = (
-                        SELECT id FROM tasks WHERE listID = ? AND position < ? AND indentLevel = 0
-                        ORDER BY position DESC LIMIT 1
-                    )
-                    """, arguments: [task.listID, task.position])
+                try Self.updateParentCompletion(Self.parentID(of: task, db: db), db: db)
             }
         }
     }
@@ -131,6 +136,7 @@ public final class TaskStore: Sendable {
     public func deleteTask(_ id: Int64) throws {
         try database.write { db in
             let task = try Self.task(id, db: db)
+            let parentID = try Self.parentID(of: task, db: db)
             let end = try Self.lastGroupPosition(for: task, db: db)
             try db.execute(
                 sql: "DELETE FROM tasks WHERE listID = ? AND position BETWEEN ? AND ?",
@@ -141,6 +147,7 @@ public final class TaskStore: Sendable {
                 sql: "UPDATE tasks SET position = position - ? WHERE listID = ? AND position > ?",
                 arguments: [removed, task.listID, end]
             )
+            try Self.updateParentCompletion(parentID, db: db)
         }
     }
 
@@ -171,6 +178,9 @@ public final class TaskStore: Sendable {
         try database.write { db in
             let task = try Self.task(id, db: db)
             var source = try Self.tasks(in: task.listID, db: db)
+            let sourceParentID = task.indentLevel == 1
+                ? source[..<task.position].last { $0.indentLevel == 0 }?.id
+                : nil
             let range = Self.group(in: source, at: task.position)
             var moved = Array(source[range])
             guard parentID == nil || moved.count == 1 else { throw TaskStoreError.invalidDestination }
@@ -180,14 +190,15 @@ public final class TaskStore: Sendable {
             var destination = sameList ? source : try Self.tasks(in: listID, db: db)
             let index = try Self.insertionIndex(in: destination, parentID: parentID, beforeTaskID: beforeTaskID)
             moved[0].indentLevel = parentID == nil ? 0 : 1
-            if !task.isCompleted {
-                try Self.reopenParent(parentID, in: destination, db: db)
-            }
             destination.insert(contentsOf: moved, at: index)
             let changedIndent = task.indentLevel == moved[0].indentLevel ? nil : id
             try Self.saveOrder(destination, listID: listID, changedIndent: changedIndent, db: db)
             if !sameList {
                 try Self.saveOrder(source, listID: task.listID, db: db)
+            }
+            if sourceParentID != parentID {
+                try Self.updateParentCompletion(sourceParentID, db: db)
+                try Self.updateParentCompletion(parentID, db: db)
             }
         }
     }
@@ -267,9 +278,26 @@ public final class TaskStore: Sendable {
         return index
     }
 
-    private static func reopenParent(_ parentID: Int64?, in tasks: [NoteTask], db: Database) throws {
-        guard let parentID, tasks.contains(where: { $0.id == parentID && $0.isCompleted }) else { return }
-        try setCompletion(false, of: parentID, db: db)
+    private static func parentID(of task: NoteTask, db: Database) throws -> Int64? {
+        guard task.indentLevel == 1 else { return nil }
+        return try Int64.fetchOne(db, sql: """
+            SELECT id FROM tasks WHERE listID = ? AND position < ? AND indentLevel = 0
+            ORDER BY position DESC LIMIT 1
+            """, arguments: [task.listID, task.position])
+    }
+
+    private static func updateParentCompletion(_ parentID: Int64?, db: Database) throws {
+        guard let parentID else { return }
+        let parent = try task(parentID, db: db)
+        let end = try lastGroupPosition(for: parent, db: db)
+        let completed = try Bool.fetchOne(db, sql: """
+            SELECT MIN(isCompleted) FROM tasks
+            WHERE listID = ? AND position > ? AND position <= ? AND indentLevel = 1
+            """, arguments: [parent.listID, parent.position, end])
+        // Without subtasks, the parent keeps the completion state it already had.
+        if let completed, completed != parent.isCompleted {
+            try setCompletion(completed, of: parentID, db: db)
+        }
     }
 
     private static func setCompletion(_ completed: Bool, of id: Int64, db: Database) throws {
