@@ -47,17 +47,18 @@ struct NoteView: View {
 
     @Environment(\.colorScheme) private var systemColorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage("noteAppearance") private var appearance = NoteAppearance.system
+    @AppStorage("noteAppearance") private var appearanceOverride: NoteAppearance?
     @State private var themeListID: Int64?
 
     var body: some View {
+        let appearance = appearanceOverride ?? .system
         let colorScheme = appearance.colorScheme ?? systemColorScheme
         let isDark = colorScheme == .dark
         NoteContent(presentation: presentation, note: note, togglePin: togglePin, close: close,
                     toggleCollapse: toggleCollapse, resizeFooter: resizeFooter, isDark: isDark,
                     toggleAppearance: {
                         themeListID = note.list.id
-                        appearance = isDark ? .light : .dark
+                        appearanceOverride = appearance.overrideAfterToggle(systemColorScheme: systemColorScheme)
                     },
                     themeListID: themeListID, darkness: isDark ? 1 : 0)
             .transaction(value: colorScheme) { transaction in
@@ -404,6 +405,12 @@ enum NoteAppearance: String {
         case .light: .light
         case .dark: .dark
         }
+    }
+
+    func overrideAfterToggle(systemColorScheme: ColorScheme) -> NoteAppearance? {
+        let displayedScheme = colorScheme ?? systemColorScheme
+        let selected: NoteAppearance = displayedScheme == .dark ? .light : .dark
+        return selected.colorScheme == systemColorScheme ? nil : selected
     }
 
     static func ease(duration: Double) -> Animation {
