@@ -42,6 +42,10 @@ final class NoteTasks {
     var tasks: [NoteTask] { checklist.tasks }
     var taskIDs: [Int64] { checklist.ids }
     var visibleGroups: [TaskGroup] { checklist.groups }
+    var editingGroupID: Int64? {
+        guard let editingTaskID, let index = taskIDs.firstIndex(of: editingTaskID) else { return nil }
+        return tasks[...index].last(where: { $0.indentLevel == 0 })?.id
+    }
     var uncompletedCount: Int { checklist.uncompletedCount }
     var hasCompletedTasks: Bool { checklist.uncompletedCount != checklist.tasks.count }
 

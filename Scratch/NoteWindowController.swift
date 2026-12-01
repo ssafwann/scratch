@@ -490,10 +490,12 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
 
     private func taskEditDismissal(at windowPoint: NSPoint) -> (() -> Void)? {
         guard !presentation.showsChecklistOptions,
-              let id = note.editingTaskID, let view = window?.contentView else { return nil }
+              let id = note.editingTaskID, let groupID = note.editingGroupID,
+              let view = window?.contentView else { return nil }
         let point = view.convert(windowPoint, from: nil)
         let viewPoint = CGPoint(x: point.x, y: view.isFlipped ? point.y : view.bounds.height - point.y)
-        guard !presentation.taskDrag.containsEditingPoint(viewPoint, for: id) else { return nil }
+        guard !presentation.taskDrag.keepsEditing(at: viewPoint, groupID: groupID,
+                                                  visibleGroups: note.visibleGroups) else { return nil }
         return { [weak note] in
             guard let note, note.editingTaskID == id else { return }
             note.finishEditing()

@@ -86,8 +86,6 @@ final class TaskDrag {
     @ObservationIgnored private var layoutOrigin = CGPoint.zero
     @ObservationIgnored var tabFrames: [Int64: CGRect] = [:]
     @ObservationIgnored var viewport = CGRect.zero
-    @ObservationIgnored var taskEditorFrame: (id: Int64, rect: CGRect)?
-    @ObservationIgnored var subtaskComposerFrame: (id: Int64, rect: CGRect)?
     @ObservationIgnored private(set) var edgeScrollStep: CGFloat = 0
 
     func setGroupFrame(_ frame: CGRect, for id: Int64) {
@@ -106,10 +104,24 @@ final class TaskDrag {
         if let lift { retarget(lift, at: pointer, note: note) }
     }
 
-    func containsEditingPoint(_ point: CGPoint, for id: Int64) -> Bool {
+    func keepsEditing(at point: CGPoint, groupID: Int64, visibleGroups: [NoteTasks.TaskGroup]) -> Bool {
         guard viewport.contains(point) else { return false }
-        return (taskEditorFrame?.id == id && taskEditorFrame?.rect.contains(point) == true)
-            || (subtaskComposerFrame?.id == id && subtaskComposerFrame?.rect.contains(point) == true)
+        let local = CGPoint(x: point.x - layoutOrigin.x, y: point.y - layoutOrigin.y)
+        for group in visibleGroups {
+            guard let frame = groupFrames[group.id], frame.contains(local) else { continue }
+            if group.id == groupID { return true }
+            // Checkboxes in other groups toggle without dismissing the editor.
+            if checkboxContains(local, task: group.parent) { return true }
+            return group.children.contains { checkboxContains(local, task: $0) }
+        }
+        return false
+    }
+
+    private func checkboxContains(_ point: CGPoint, task: NoteTask) -> Bool {
+        guard let frame = rowFrames[task.id] else { return false }
+        let indent = task.indentLevel == 1 ? TaskRow.subtaskIndent : 0
+        return CGRect(x: frame.minX + indent, y: frame.minY + taskRowVerticalPadding,
+                      width: TaskRow.leadingIconColumnWidth, height: TaskRow.checkboxHitHeight).contains(point)
     }
 
     func update(task: NoteTask, from start: CGPoint, at point: CGPoint, note: NoteTasks, reduceMotion: Bool) {

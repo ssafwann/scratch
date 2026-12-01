@@ -192,10 +192,12 @@ private struct NoteContent: View, Animatable {
     }
 
     private var taskList: some View {
-        NoteScrollView(accent: palette.accent, isCompact: presentation.windowLayout.isCompact) {
+        let editingGroupID = presentation.isFocused ? note.editingGroupID : nil
+        return NoteScrollView(accent: palette.accent, isCompact: presentation.windowLayout.isCompact) {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(note.visibleGroups) { group in
-                    TaskGroupView(group: group, note: note, palette: palette, isFocused: presentation.isFocused)
+                    TaskGroupView(group: group, note: note, palette: palette,
+                                  isFocused: presentation.isFocused, showsComposer: editingGroupID == group.id)
                 }
             }
             .padding(.horizontal, NotePresentation.contentPadding)
