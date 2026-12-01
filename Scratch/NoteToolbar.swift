@@ -36,9 +36,8 @@ struct NoteToolbar: View {
                    size: 14, action: togglePin)
             button("x", label: "Close", action: close)
         }
-        // Align the outside glyphs with the dividers, including the SVG margins.
-        .padding(.leading, iconInset - 1)
-        .padding(.trailing, iconInset - 3)
+        // Balance the outer button centres while keeping the glyphs close to the dividers.
+        .padding(.horizontal, iconInset - 1)
         .environment(\.colorScheme, isDark ? .dark : .light)
     }
 
