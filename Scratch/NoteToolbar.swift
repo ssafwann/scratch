@@ -84,7 +84,7 @@ struct NoteToolbar: View {
         case "pin", "pin-filled": CGSize(width: 0, height: 0.5)
         default: .zero
         }
-        return Image(name)
+        return noteIcon(name)
             .resizable()
             .renderingMode(.template)
             .foregroundStyle(palette.accent)

@@ -143,7 +143,7 @@ struct TaskActionIcon: View {
 
     var body: some View {
         let size: CGFloat = symbol == .add ? TaskRow.checkboxSize : 14
-        Image(symbol.rawValue)
+        noteIcon(symbol.rawValue)
             .resizable()
             .renderingMode(.template)
             .foregroundStyle(palette.accent.opacity(0.45))
