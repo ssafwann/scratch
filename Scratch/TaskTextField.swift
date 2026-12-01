@@ -19,6 +19,7 @@ struct TaskTextField: View {
     var focusRequest = 0
     var onEscape: (() -> Void)?
     var onTab: (() -> Void)?
+    var onBacktab: (() -> Void)?
     var indentation: TaskEditorIndentation?
     var drawsPlaceholderInEditor = false
     let submit: () -> Void
@@ -26,7 +27,7 @@ struct TaskTextField: View {
     var body: some View {
         Editor(text: $text, palette: palette, label: placeholder, autofocus: autofocus, singleLine: singleLine, fontSize: fontSize,
                isEnabled: isEnabled, focusRequest: focusRequest,
-               onEscape: onEscape, onTab: onTab, indentation: indentation,
+               onEscape: onEscape, onTab: onTab, onBacktab: onBacktab, indentation: indentation,
                drawsPlaceholderInEditor: drawsPlaceholderInEditor, submit: submit)
             // Give AppKit room to draw the caret at the edges without shifting the text.
             .padding(.horizontal, -Editor.caretInset)
@@ -56,6 +57,7 @@ private struct Editor: NSViewRepresentable {
     let focusRequest: Int
     let onEscape: (() -> Void)?
     let onTab: (() -> Void)?
+    let onBacktab: (() -> Void)?
     let indentation: TaskEditorIndentation?
     let drawsPlaceholderInEditor: Bool
     let submit: () -> Void
@@ -98,6 +100,7 @@ private struct Editor: NSViewRepresentable {
         editor.submit = submit
         editor.onEscape = onEscape
         editor.onTab = onTab
+        editor.onBacktab = onBacktab
         editor.indentation = indentation
         if !isEnabled, editor.window?.firstResponder === editor {
             editor.window?.makeFirstResponder(nil)
@@ -114,6 +117,7 @@ private struct Editor: NSViewRepresentable {
                                              .foregroundColor: selection.foreground]
         }
         if drawsPlaceholderInEditor {
+            if editor.accessibilityLabel() != label { editor.setAccessibilityLabel(label) }
             editor.placeholder = NSAttributedString(string: label, attributes: [
                 .font: font, .foregroundColor: NSColor(palette.composerTint)
             ])
@@ -177,6 +181,7 @@ private final class TaskEditor: NSTextView {
     var submit: (() -> Void)?
     var onEscape: (() -> Void)?
     var onTab: (() -> Void)?
+    var onBacktab: (() -> Void)?
     var indentation: TaskEditorIndentation?
     var placeholder: NSAttributedString? {
         didSet {
@@ -241,7 +246,9 @@ private final class TaskEditor: NSTextView {
     }
 
     override func insertBacktab(_ sender: Any?) {
-        if let indentation {
+        if let onBacktab {
+            onBacktab()
+        } else if let indentation {
             indentation.selection.wrappedValue = selectedRange()
             indentation.change(.unindent)
         } else {

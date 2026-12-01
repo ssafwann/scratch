@@ -27,6 +27,7 @@ final class NoteTasks {
     private(set) var activeIndex: Int
     private(set) var isRenaming = false
     private(set) var editingTaskID: Int64?
+    private(set) var footerParentID: Int64?
     private(set) var errorMessage: String?
     @ObservationIgnored var editingSelection: NSRange?
     @ObservationIgnored private var indentationHistories: [Int64: UndoManager] = [:]
@@ -273,6 +274,7 @@ final class NoteTasks {
             let listID = lists[index].id
             let selectedTasks = try store.tasks(in: listID)
             activeIndex = index
+            footerParentID = nil
             checklist = Checklist(selectedTasks, options: completedOptions[String(listID), default: 0])
             defaults.set(listID, forKey: Self.selectedListKey)
             needsRefresh = false
@@ -332,8 +334,31 @@ final class NoteTasks {
         case .taskEdit, .listTitle:
             return false
         }
+        return submitCreationDraft(key, parentID: parentID)
+    }
+
+    func setFooterSubtaskMode(_ enabled: Bool, in listID: Int64) {
+        guard listID == list.id else { return }
+        if enabled {
+            if footerParentID == nil {
+                footerParentID = tasks.last(where: { $0.indentLevel == 0 })?.id
+            }
+        } else {
+            footerParentID = nil
+        }
+    }
+
+    func submitFooterDraft(in listID: Int64) {
+        guard listID == list.id, finishActiveEditor() else { return }
+        let parentID = footerParentID
+        // Keep the draft if the chosen parent was removed, moved or indented.
+        if let parentID, !tasks.contains(where: { $0.id == parentID && $0.indentLevel == 0 }) { return }
+        _ = submitCreationDraft(DraftKey(.newTask, listID), parentID: parentID)
+    }
+
+    private func submitCreationDraft(_ key: DraftKey, parentID: Int64?) -> Bool {
         guard let text = draft(for: key), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              update({ try store.addTask(text, to: list.id, parentID: parentID, consumingDraft: true) })
+              update({ try store.addTask(text, to: list.id, parentID: parentID, consuming: key) })
         else { return false }
         forgetDraft(key)
         return true
