@@ -26,11 +26,21 @@ final class NotePanel: NSPanel {
     var onEndPointerDrag: ((Bool) -> Void)?
     var onFocusClick: (() -> Void)?
     var onEscape: (() -> Bool)?
+    var onIdleTab: (() -> Bool)?
     private var pointerDrag: PointerDrag?
     private var dragDisplayLink: CADisplayLink?
     private var pendingDragMove: DragMove?
     private var dismissAfterClick: (() -> Void)?
     private var shouldFocusOnMouseUp = false
+
+    override func keyDown(with event: NSEvent) {
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        if event.charactersIgnoringModifiers == "\t", modifiers.isEmpty, isKeyWindow,
+           firstResponder === self || firstResponder === contentView, onIdleTab?() == true {
+            return
+        }
+        super.keyDown(with: event)
+    }
 
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
@@ -286,6 +296,12 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         panel.onEscape = { [weak self] in
             guard let self, self.presentation.showsChecklistOptions else { return false }
             self.presentation.showsChecklistOptions = false
+            return true
+        }
+        panel.onIdleTab = { [weak self] in
+            guard let self, presentation.isFocused, !presentation.isCollapsed,
+                  !presentation.showsChecklistOptions, !note.isRenaming, note.editingTaskID == nil else { return false }
+            presentation.requestFooterFocus()
             return true
         }
         panel.contentMinSize = Self.minimumSize

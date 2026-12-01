@@ -12,14 +12,15 @@ struct TaskTextField: View {
     var fontSize: CGFloat = 13
     var isEnabled = true
     var focusRequest = 0
-    var cancel: (() -> Void)?
+    var onEscape: (() -> Void)?
+    var onTab: (() -> Void)?
     var drawsPlaceholderInEditor = false
     let submit: () -> Void
 
     var body: some View {
         Editor(text: $text, palette: palette, label: placeholder, autofocus: autofocus, singleLine: singleLine, fontSize: fontSize,
                isEnabled: isEnabled, focusRequest: focusRequest,
-               cancel: cancel, drawsPlaceholderInEditor: drawsPlaceholderInEditor, submit: submit)
+               onEscape: onEscape, onTab: onTab, drawsPlaceholderInEditor: drawsPlaceholderInEditor, submit: submit)
             // Give AppKit room to draw the caret at the edges without shifting the text.
             .padding(.horizontal, -Editor.caretInset)
             .overlay(alignment: .topLeading) {
@@ -46,7 +47,8 @@ private struct Editor: NSViewRepresentable {
     let fontSize: CGFloat
     let isEnabled: Bool
     let focusRequest: Int
-    let cancel: (() -> Void)?
+    let onEscape: (() -> Void)?
+    let onTab: (() -> Void)?
     let drawsPlaceholderInEditor: Bool
     let submit: () -> Void
 
@@ -86,7 +88,8 @@ private struct Editor: NSViewRepresentable {
         guard let editor = scroll.documentView as? TaskEditor else { return }
         context.coordinator.text = $text
         editor.submit = submit
-        editor.cancel = cancel
+        editor.onEscape = onEscape
+        editor.onTab = onTab
         if !isEnabled, editor.window?.firstResponder === editor {
             editor.window?.makeFirstResponder(nil)
         }
@@ -110,7 +113,7 @@ private struct Editor: NSViewRepresentable {
             editor.string = text
         }
         editor.updatePlaceholderVisibility()
-        if context.coordinator.focusRequest != focusRequest {
+        if isEnabled, context.coordinator.focusRequest != focusRequest {
             context.coordinator.focusRequest = focusRequest
             editor.requestFocus()
         }
@@ -157,7 +160,8 @@ private final class TaskEditor: NSTextView {
     var autofocus = false
     var singleLine = false
     var submit: (() -> Void)?
-    var cancel: (() -> Void)?
+    var onEscape: (() -> Void)?
+    var onTab: (() -> Void)?
     var placeholder: NSAttributedString? {
         didSet {
             if showsPlaceholder, oldValue != placeholder { needsDisplay = true }
@@ -198,6 +202,18 @@ private final class TaskEditor: NSTextView {
         }
     }
 
+    override func insertTab(_ sender: Any?) {
+        if let onTab {
+            onTab()
+        } else {
+            window?.selectKeyView(following: self)
+        }
+    }
+
+    override func insertBacktab(_ sender: Any?) {
+        window?.selectKeyView(preceding: self)
+    }
+
     override func keyDown(with event: NSEvent) {
         if !hasMarkedText(), let key = event.charactersIgnoringModifiers, key == "\r" || key == "\u{3}" {
             if event.modifierFlags.contains(.shift), !singleLine {
@@ -207,8 +223,9 @@ private final class TaskEditor: NSTextView {
             }
             return
         }
-        if !hasMarkedText(), event.charactersIgnoringModifiers == "\u{1b}", let cancel {
-            cancel()
+        if !hasMarkedText(), event.charactersIgnoringModifiers == "\u{1b}" {
+            window?.makeFirstResponder(nil)
+            onEscape?()
             return
         }
         super.keyDown(with: event)

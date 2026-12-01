@@ -73,7 +73,7 @@ final class NoteTasks {
     }
 
     @discardableResult
-    func discardDraft(_ key: DraftKey) -> Bool {
+    private func discardDraft(_ key: DraftKey) -> Bool {
         guard drafts[key] != nil || unpersistedDrafts.contains(key) else { return true }
         do {
             try store.saveDraft(nil, for: key)
@@ -227,9 +227,14 @@ final class NoteTasks {
         return !isRenaming
     }
 
-    func cancelRenaming() {
+    private func cancelRenaming() {
         let key = DraftKey(.listTitle, list.id)
         if discardDraft(key) { isRenaming = false }
+    }
+
+    func leaveEditMode() {
+        isRenaming = false
+        editingTaskID = nil
     }
 
     /// Submits the draft owned by the editor that initiated the action.
@@ -280,7 +285,7 @@ final class NoteTasks {
         return editingTaskID == nil
     }
 
-    func cancelEditing() {
+    private func cancelEditing() {
         guard let id = editingTaskID else { return }
         let key = DraftKey(.taskEdit, id)
         if discardDraft(key) { editingTaskID = nil }

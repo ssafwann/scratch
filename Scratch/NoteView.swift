@@ -29,6 +29,7 @@ final class NotePresentation: ObservableObject {
 
     @Published var isFocused = false
     @Published var isPinned: Bool
+    @Published private(set) var footerFocusRequest = 0
 
     let taskDrag = TaskDrag()
     var titleFrame = CGRect.null
@@ -36,6 +37,10 @@ final class NotePresentation: ObservableObject {
 
     init(isPinned: Bool) {
         self.isPinned = isPinned
+    }
+
+    func requestFooterFocus() {
+        footerFocusRequest += 1
     }
 }
 
@@ -251,7 +256,9 @@ private struct NoteContent: View, Animatable {
             .frame(height: height)
             .overlay(alignment: .top) {
                 NoteTaskFooter(note: note, palette: palette, isInteractive: controlsInteractive,
-                               bottomInset: panelInset + borderWidth, separatorHeight: separatorHeight)
+                               bottomInset: panelInset + borderWidth, separatorHeight: separatorHeight,
+                               focusRequest: presentation.footerFocusRequest,
+                               focusInput: presentation.requestFooterFocus)
                     .fixedSize(horizontal: false, vertical: true)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { resizeFooter($0) }
                     .overlay(alignment: .top) {
@@ -289,6 +296,7 @@ private struct NoteContent: View, Animatable {
                 ListTabs(note: note, palette: palette, isFocused: presentation.isFocused,
                          showsTabs: presentation.showsEdges,
                          countPill: remainingPill, toggleCollapse: toggleCollapse,
+                         focusFooter: presentation.requestFooterFocus,
                          reportTitleFrame: { presentation.titleFrame = $0 })
             }
         }
@@ -310,7 +318,8 @@ private struct NoteTaskFooter: View {
     let bottomInset: CGFloat
     let separatorHeight: CGFloat
 
-    @State private var footerFocusRequest = 0
+    let focusRequest: Int
+    let focusInput: () -> Void
 
     var body: some View {
         let actionHeight: CGFloat = 24
@@ -325,7 +334,7 @@ private struct NoteTaskFooter: View {
             HStack(alignment: .top, spacing: 0) {
                 Button {
                     if hasDraft { submit() }
-                    footerFocusRequest += 1
+                    focusInput()
                 } label: {
                     TaskActionIcon(symbol: .add, palette: palette)
                         .frame(width: TaskRow.leadingIconColumnWidth, height: actionHeight, alignment: .leading)
@@ -334,7 +343,7 @@ private struct NoteTaskFooter: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Add task")
                 TaskTextField(placeholder: "Add task…", text: draft, palette: palette, isEnabled: isInteractive,
-                              focusRequest: footerFocusRequest, drawsPlaceholderInEditor: true, submit: submit)
+                              focusRequest: focusRequest, drawsPlaceholderInEditor: true, submit: submit)
 #if SCRATCH_APPKIT_TESTS
                     .environment(\.edgeCapturesFooter, true)
 #endif

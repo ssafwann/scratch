@@ -67,8 +67,8 @@ struct TaskRow: View {
                     if note.editingTaskID == task.id { note.saveDraft($0, for: key) }
                 })
                 TaskTextField(placeholder: "Task text", text: text, palette: palette,
-                              autofocus: true, cancel: {
-                    if note.editingTaskID == task.id { note.cancelEditing() }
+                              autofocus: true, onEscape: {
+                    if note.editingTaskID == task.id { note.leaveEditMode() }
                 }) {
                     if note.editingTaskID == task.id { note.finishEditing() }
                 }
