@@ -11,6 +11,7 @@ struct ListTabs<CountPill: View>: View {
     let showsTabs: Bool
     let countPill: CountPill
     let toggleCollapse: () -> Void
+    let focusFooter: () -> Void
     let reportTitleFrame: (CGRect) -> Void
 
     @State private var hoveredIndex: Int?
@@ -81,8 +82,10 @@ struct ListTabs<CountPill: View>: View {
                 if note.list.id == list.id, note.isRenaming { note.saveDraft($0, for: key) }
             })
             TaskTextField(placeholder: "List name", text: text, palette: palette,
-                          autofocus: true, singleLine: true, cancel: {
-                if note.list.id == list.id { note.cancelRenaming() }
+                          autofocus: true, singleLine: true, onEscape: {
+                if note.list.id == list.id { note.leaveEditMode() }
+            }, onTab: {
+                if note.list.id == list.id, note.finishRenaming() { focusFooter() }
             }) {
                 if note.list.id == list.id { note.finishRenaming() }
             }

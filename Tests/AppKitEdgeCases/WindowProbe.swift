@@ -49,6 +49,8 @@ extension NoteWindowController {
                    && edgeNote.tasks.filter { $0.text == "subtask draft" && $0.indentLevel == 1 }.count == 1)
         } else { result("subtask test has a parent", false) }
 
+        await runKeyboardAudit()
+
         for i in 0..<40 {
             edgeToggleCollapse()
             edgeSetFocused(i % 2 == 0)

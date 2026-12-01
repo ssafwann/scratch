@@ -328,8 +328,10 @@ public final class TaskStore: Sendable {
     }
 
     /// A nil parent places the task at the top level. A nil anchor appends it among its siblings.
+    /// The optional completion override applies when the source parent loses its last subtask.
     public func moveTask(
-        _ id: Int64, to listID: Int64, parentID: Int64? = nil, beforeTaskID: Int64? = nil
+        _ id: Int64, to listID: Int64, parentID: Int64? = nil, beforeTaskID: Int64? = nil,
+        emptySourceParentCompletion: Bool? = nil
     ) throws {
         try database.write { db in
             guard let task = try TaskOrderEntry.fetchOne(db, sql: """
@@ -361,7 +363,7 @@ public final class TaskStore: Sendable {
                 try Self.saveOrder(source, listID: task.listID, db: db)
             }
             if sourceParentID != parentID {
-                try Self.updateParentCompletion(sourceParentID, db: db)
+                try Self.updateParentCompletion(sourceParentID, whenEmpty: emptySourceParentCompletion, db: db)
                 try Self.updateParentCompletion(parentID, db: db)
             }
         }
@@ -479,7 +481,7 @@ public final class TaskStore: Sendable {
             """, arguments: [task.listID, task.position])
     }
 
-    private static func updateParentCompletion(_ parentID: Int64?, db: Database) throws {
+    private static func updateParentCompletion(_ parentID: Int64?, whenEmpty: Bool? = nil, db: Database) throws {
         guard let parentID else { return }
         let parent = try task(parentID, db: db)
         let end = try lastGroupPosition(for: parent, db: db)
@@ -487,8 +489,8 @@ public final class TaskStore: Sendable {
             SELECT MIN(isCompleted) FROM tasks
             WHERE listID = ? AND position > ? AND position <= ? AND indentLevel = 1
             """, arguments: [parent.listID, parent.position, end])
-        // Without subtasks, the parent keeps the completion state it already had.
-        if let completed, completed != parent.isCompleted {
+        // Undo can restore the state a childless parent had before receiving a subtask.
+        if let completed = completed ?? whenEmpty, completed != parent.isCompleted {
             try setCompletion(completed, of: parentID, db: db)
         }
     }

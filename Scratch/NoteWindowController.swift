@@ -26,11 +26,32 @@ final class NotePanel: NSPanel {
     var onEndPointerDrag: ((Bool) -> Void)?
     var onFocusClick: (() -> Void)?
     var onEscape: (() -> Bool)?
+    var onIdleTab: (() -> Bool)?
+    var onIndentationUndo: ((Bool) -> Bool)?
     private var pointerDrag: PointerDrag?
     private var dragDisplayLink: CADisplayLink?
     private var pendingDragMove: DragMove?
     private var dismissAfterClick: (() -> Void)?
     private var shouldFocusOnMouseUp = false
+
+    override func keyDown(with event: NSEvent) {
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        if event.charactersIgnoringModifiers == "\t", modifiers.isEmpty, isKeyWindow,
+           firstResponder === self || firstResponder === contentView, onIdleTab?() == true {
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        if isKeyWindow, event.charactersIgnoringModifiers?.lowercased() == "z",
+           modifiers == .command || modifiers == [.command, .shift],
+           onIndentationUndo?(modifiers.contains(.shift)) == true {
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
 
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
@@ -288,6 +309,13 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
             self.presentation.showsChecklistOptions = false
             return true
         }
+        panel.onIdleTab = { [weak self] in
+            guard let self, presentation.isFocused, !presentation.isCollapsed,
+                  !presentation.showsChecklistOptions, !note.isRenaming, note.editingTaskID == nil else { return false }
+            presentation.requestFooterFocus()
+            return true
+        }
+        panel.onIndentationUndo = { [weak self] redo in self?.note.undoIndentation(redo: redo) ?? false }
         panel.contentMinSize = Self.minimumSize
         panel.minSize = Self.minimumSize
         restoreFrame(of: panel)
