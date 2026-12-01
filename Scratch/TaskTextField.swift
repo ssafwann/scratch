@@ -92,8 +92,15 @@ private struct Editor: NSViewRepresentable {
         }
         editor.isEditable = isEnabled
         editor.isSelectable = isEnabled
-        editor.textColor = NSColor(palette.ink)
+        let ink = NSColor(palette.ink)
+        editor.textColor = ink
         editor.insertionPointColor = NSColor(palette.accent)
+        let selection = palette.selectionColors(ink: ink)
+        if editor.selectedTextAttributes[.backgroundColor] as? NSColor != selection.background
+            || editor.selectedTextAttributes[.foregroundColor] as? NSColor != selection.foreground {
+            editor.selectedTextAttributes = [.backgroundColor: selection.background,
+                                             .foregroundColor: selection.foreground]
+        }
         if drawsPlaceholderInEditor {
             editor.placeholder = NSAttributedString(string: label, attributes: [
                 .font: font, .foregroundColor: NSColor(palette.composerTint)

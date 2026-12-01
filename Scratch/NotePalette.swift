@@ -1,11 +1,37 @@
+import AppKit
 import SwiftUI
 
 struct NotePalette {
     let paper: Color
     let ink: Color
     let accent: Color
+    private let selectionTint: Double
 
     var composerTint: Color { accent.opacity(0.85) }
+
+    func selectionColors(ink textColor: NSColor) -> (background: NSColor, foreground: NSColor) {
+        guard let paper = NSColor(paper).usingColorSpace(.sRGB),
+              let accent = NSColor(accent).usingColorSpace(.sRGB),
+              let text = textColor.usingColorSpace(.sRGB) else {
+            return (.selectedTextBackgroundColor, .selectedTextColor)
+        }
+        func blend(_ paper: CGFloat, _ accent: CGFloat) -> CGFloat {
+            paper + (accent - paper) * selectionTint
+        }
+        let background = NSColor(srgbRed: blend(paper.redComponent, accent.redComponent),
+                                 green: blend(paper.greenComponent, accent.greenComponent),
+                                 blue: blend(paper.blueComponent, accent.blueComponent), alpha: 1)
+        let backgroundLuminance = Self.luminance(background)
+        let textLuminance = Self.luminance(text)
+        let contrast = (max(backgroundLuminance, textLuminance) + 0.05)
+            / (min(backgroundLuminance, textLuminance) + 0.05)
+        if contrast >= 4.5 { return (background, textColor) }
+
+        // During appearance transitions, the interpolated ink can lose contrast.
+        let blackContrast = (backgroundLuminance + 0.05) / 0.05
+        let whiteContrast = 1.05 / (backgroundLuminance + 0.05)
+        return (background, blackContrast >= whiteContrast ? .black : .white)
+    }
 
     private static let colors: [(lightPaper: UInt32, darkPaper: UInt32, lightAccent: UInt32, darkAccent: UInt32)] = [
         (0xEEEDFE, 0x26215C, 0x3C3489, 0xCECBF6),
@@ -21,8 +47,17 @@ struct NotePalette {
         return NotePalette(
             paper: mix(colors.lightPaper, colors.darkPaper, darkness),
             ink: mix(colors.darkPaper, colors.lightPaper, darkness),
-            accent: mix(colors.lightAccent, colors.darkAccent, darkness)
+            accent: mix(colors.lightAccent, colors.darkAccent, darkness),
+            selectionTint: 0.18 + 0.13 * darkness
         )
+    }
+
+    private static func luminance(_ color: NSColor) -> CGFloat {
+        func linear(_ channel: CGFloat) -> CGFloat {
+            channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(color.redComponent) + 0.7152 * linear(color.greenComponent)
+            + 0.0722 * linear(color.blueComponent)
     }
 
     private static func mix(_ light: UInt32, _ dark: UInt32, _ darkness: Double) -> Color {
