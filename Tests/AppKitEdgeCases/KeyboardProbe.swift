@@ -181,7 +181,115 @@ extension NoteWindowController {
         result("Tab leaves a parent with children and its focus in place",
                reachedParent && (panel.firstResponder as? NSTextView)?.string == parent.text
                && edgeNote.tasks == parentOrder && edgeNote.errorMessage == nil)
+
+        guard let child = edgeNote.visibleGroups.last?.children.first else { return }
+        let siblingText = "Sibling from the group composer"
+        edgeNote.saveDraft(siblingText, for: childKey)
+        let reachedComposer = await until { editor(in: host, containing: siblingText) != nil }
+        guard reachedComposer, let composer = editor(in: host, containing: siblingText) else { return }
+        edgeNote.beginEditing(child)
+        let switchedToChild = await until { (panel.firstResponder as? NSTextView)?.string == child.text }
+        let keptComposer = editor(in: host, containing: siblingText) === composer
+        let isBelowChild = editor(in: host, containing: child.text).map {
+            composer.convert(composer.bounds, to: nil).midY < $0.convert($0.bounds, to: nil).midY
+        } ?? false
+        result("Switching from parent to child keeps the same composer below the group",
+               switchedToChild && keptComposer && isBelowChild && edgeNote.editingGroupID == parent.id)
+        panel.makeFirstResponder(composer)
+        sendKey(36, "\r")
+        let addedSibling = await until { edgeNote.visibleGroups.last?.children.count == 2 }
+        result("Return in the child group's composer appends a sibling",
+               addedSibling && edgeNote.visibleGroups.last?.children.map(\.text) == [child.text, siblingText]
+               && edgeNote.editingTaskID == child.id)
+
+        let drag = TaskDrag()
+        drag.viewport = CGRect(x: 0, y: 20, width: 200, height: 200)
+        drag.setLayoutOrigin(CGPoint(x: 0, y: 20), note: edgeNote)
+        drag.setGroupFrame(CGRect(x: 10, y: 0, width: 180, height: 78), for: task.id)
+        drag.setRowFrame(CGRect(x: 10, y: 0, width: 180, height: 26), for: task.id)
+        drag.setRowFrame(CGRect(x: 10, y: 26, width: 180, height: 26), for: moved.id)
+        drag.setGroupFrame(CGRect(x: 10, y: 78, width: 180, height: 104), for: parent.id)
+        func keepsEditing(_ x: CGFloat, _ y: CGFloat) -> Bool {
+            drag.keepsEditing(at: CGPoint(x: x, y: y), groupID: parent.id, visibleGroups: edgeNote.visibleGroups)
+        }
+        result("Group clicks and other groups' checkboxes keep editing, while outside clicks dismiss",
+               keepsEditing(80, 190) && keepsEditing(16, 29) && keepsEditing(40, 55)
+               && !keepsEditing(80, 29) && !keepsEditing(16, 55) && !keepsEditing(80, 215))
+
+        let otherGroupDraft = "Draft for the first group"
+        edgeNote.saveDraft(otherGroupDraft, for: subtaskKey)
+        edgeNote.beginEditing(task)
+        let movedComposer = await until {
+            editor(in: host, containing: otherGroupDraft) != nil && edgeNote.editingGroupID == task.id
+        }
+        result("Editing another group brings back that group's own composer draft", movedComposer)
+        edgeNote.beginEditing(child)
+        edgeNote.saveDraft(siblingText, for: childKey)
+        let restoredComposer = await until { editor(in: host, containing: siblingText) != nil }
+        applicationDidResignActive()
+        let hidComposer = await until { editor(in: host, containing: siblingText) == nil }
+        result("Window blur hides the group composer and keeps its draft",
+               restoredComposer && hidComposer && edgeNote.editingGroupID == nil
+               && edgeNote.draft(for: childKey) == siblingText)
+        edgeApplyFocusImmediately(true)
+
+        let footerListID = edgeNote.lists[3].id
+        let footerKey = DraftKey(.newTask, footerListID)
+        edgeNote.saveDraft("Last parent", for: footerKey)
+        selectList(at: 3)
+        guard await until({ footer.string == "Last parent" }), panel.makeFirstResponder(footer) else { return }
+        sendKey(48, "\t")
+        result("Footer Tab cannot enter subtask mode on an empty note",
+               edgeNote.footerParentID == nil && panel.firstResponder === footer)
+
+        sendKey(36, "\r")
+        guard await until({ footer.string.isEmpty }), let footerParent = edgeNote.tasks.last else { return }
+        let regularX = footer.convert(footer.bounds, to: nil).minX
+        footer.insertText("First child", replacementRange: footer.selectedRange())
+        let caretRange = NSRange(location: 3, length: 2)
+        footer.setSelectedRange(caretRange)
+        sendKey(48, "\t")
+        let nestedFooter = await until { footer.accessibilityLabel() == "Add subtask…" }
+        result("Footer Tab indents and preserves the editor, draft and selection",
+               nestedFooter && panel.firstResponder === footer && edgeNote.footerParentID == footerParent.id
+               && footer.string == "First child" && footer.selectedRange() == caretRange
+               && abs(footer.convert(footer.bounds, to: nil).minX - regularX - TaskRow.subtaskIndent) < 1)
+        sendKey(48, "\u{19}", modifiers: .shift)
+        let regularFooter = await until { footer.accessibilityLabel() == "Add task…" }
+        result("Footer Shift-Tab returns to regular creation without changing the draft or selection",
+               regularFooter && edgeNote.footerParentID == nil && footer.string == "First child"
+               && footer.selectedRange() == caretRange && panel.firstResponder === footer)
+
+        sendKey(48, "\t")
+        sendKey(36, "\r")
+        let firstChildAdded = await until { footer.string.isEmpty && edgeNote.subtaskCount(for: footerParent.id) == 1 }
+        footer.insertText("Second child", replacementRange: footer.selectedRange())
+        sendKey(36, "\r")
+        let secondChildAdded = await until { footer.string.isEmpty && edgeNote.subtaskCount(for: footerParent.id) == 2 }
+        result("Footer Return adds consecutive children under the same parent and keeps focus",
+               firstChildAdded && secondChildAdded && panel.firstResponder === footer
+               && edgeNote.visibleGroups.last?.children.map(\.text) == ["First child", "Second child"]
+               && edgeNote.footerParentID == footerParent.id)
+
+        footer.insertText("Kept draft", replacementRange: footer.selectedRange())
+        sendKey(53, "\u{1b}")
+        result("Footer Escape exits subtask mode and keeps the draft",
+               edgeNote.footerParentID == nil && panel.firstResponder !== footer
+               && edgeNote.draft(for: footerKey) == "Kept draft")
+
+        panel.makeFirstResponder(footer)
+        sendKey(48, "\t")
+        edgeNote.delete(footerParent)
+        sendKey(36, "\r")
+        result("A deleted footer parent cannot redirect its draft to another destination",
+               edgeNote.tasks.isEmpty && edgeNote.draft(for: footerKey) == "Kept draft")
+
         selectList(at: 1)
+        let unaffected = edgeNote.tasks
+        edgeNote.submitFooterDraft(in: footerListID)
+        result("Switching notes resets footer mode and rejects a stale submission",
+               edgeNote.footerParentID == nil && edgeNote.tasks == unaffected
+               && edgeNote.draft(for: footerKey) == "Kept draft")
     }
 }
 

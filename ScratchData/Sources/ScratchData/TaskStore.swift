@@ -218,6 +218,15 @@ public final class TaskStore: Sendable {
 
     @discardableResult
     public func addTask(_ text: String, to listID: Int64, parentID: Int64? = nil, consumingDraft: Bool = false) throws -> NoteTask {
+        let key = parentID.map { DraftKey(.newSubtask, $0) } ?? DraftKey(.newTask, listID)
+        return try addTask(text, to: listID, parentID: parentID, consuming: consumingDraft ? key : nil)
+    }
+
+    @discardableResult
+    public func addTask(_ text: String, to listID: Int64, parentID: Int64?, consuming key: DraftKey?) throws -> NoteTask {
+        if let key, key != DraftKey(.newTask, listID), key != parentID.map({ DraftKey(.newSubtask, $0) }) {
+            throw TaskStoreError.invalidDestination
+        }
         let text = try Self.validatedText(text)
         return try database.write { db in
             try Self.requireList(listID, db: db)
@@ -240,8 +249,7 @@ public final class TaskStore: Sendable {
                 arguments: [listID, text, position, parentID == nil ? 0 : 1]
             )
             let task = try Self.task(db.lastInsertedRowID, db: db)
-            if consumingDraft {
-                let key = parentID.map { DraftKey(.newSubtask, $0) } ?? DraftKey(.newTask, listID)
+            if let key {
                 try Self.removeDraft(key, db: db)
             }
             return task

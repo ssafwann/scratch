@@ -29,6 +29,25 @@ struct TaskStoreIntegrityTests {
         }
     }
 
+    @Test func footerSubtaskConsumesOnlyItsOwnDraft() throws {
+        try withDatabase { path in
+            let store = try TaskStore(path: path)
+            let parent = try store.addTask("Parent", to: 1)
+            let footer = DraftKey(.newTask, 1)
+            let inline = DraftKey(.newSubtask, parent.id)
+            try store.saveDraft("Footer child", for: footer)
+            try store.saveDraft("Inline draft", for: inline)
+
+            #expect(throws: TaskStoreError.invalidDestination) {
+                try store.addTask("Wrong note", to: 2, parentID: nil, consuming: footer)
+            }
+            let child = try store.addTask("Footer child", to: 1, parentID: parent.id, consuming: footer)
+            #expect(child.indentLevel == 1)
+            #expect(try store.tasks(in: 1).map(\.id) == [parent.id, child.id])
+            #expect(try store.drafts() == [inline: "Inline draft"])
+        }
+    }
+
     @Test func rollsBackTaskAndDraftConsumptionTogether() throws {
         try withDatabase { path in
             let store = try TaskStore(path: path)

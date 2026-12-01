@@ -5,6 +5,7 @@ struct TaskRow: View {
     nonisolated static let subtaskIndent: CGFloat = 24
     static let checkboxSize: CGFloat = 15
     static let leadingIconColumnWidth = checkboxSize + TaskActionIcon.textGap
+    static let checkboxHitHeight: CGFloat = 20
     private static let firstLineOpticalOffset: CGFloat = 1
     private static let parsedTextBudget = 512 * 1024
     private static let parsedText: NSCache<NSString, ParsedTaskText> = {
@@ -78,9 +79,6 @@ struct TaskRow: View {
                     if note.editingTaskID == task.id { note.finishEditing() }
                 }
                 .offset(y: Self.firstLineOpticalOffset)
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TaskDrag.coordinateSpace)) } action: {
-                    drag.taskEditorFrame = (task.id, $0)
-                }
             } else {
                 TaskLabel(markdown: rendered, palette: palette, completion: task.isCompleted ? 1 : 0,
                           fitsHeight: draggedSubtaskCount > 0)
@@ -159,7 +157,7 @@ struct TaskRow: View {
                                 completion: task.isCompleted ? 1 : 0)
                 .animation(completionAnimation, value: task.isCompleted)
                 .frame(width: Self.checkboxSize, height: Self.checkboxSize)
-                .frame(width: Self.leadingIconColumnWidth, height: 20, alignment: .leading)
+                .frame(width: Self.leadingIconColumnWidth, height: Self.checkboxHitHeight, alignment: .leading)
                 .contentShape(Rectangle())
                 .onHover { isCheckboxHovered = $0 }
         }

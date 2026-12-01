@@ -192,10 +192,12 @@ private struct NoteContent: View, Animatable {
     }
 
     private var taskList: some View {
-        NoteScrollView(accent: palette.accent, isCompact: presentation.windowLayout.isCompact) {
+        let editingGroupID = presentation.isFocused ? note.editingGroupID : nil
+        return NoteScrollView(accent: palette.accent, isCompact: presentation.windowLayout.isCompact) {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(note.visibleGroups) { group in
-                    TaskGroupView(group: group, note: note, palette: palette, isFocused: presentation.isFocused)
+                    TaskGroupView(group: group, note: note, palette: palette,
+                                  isFocused: presentation.isFocused, showsComposer: editingGroupID == group.id)
                 }
             }
             .padding(.horizontal, NotePresentation.contentPadding)
@@ -326,10 +328,13 @@ private struct NoteTaskFooter: View {
         let verticalPadding = (NotePresentation.footerHeight - separatorHeight - actionHeight - bottomInset) / 2
         let opticalOffset: CGFloat = 1
         let key = DraftKey(.newTask, note.list.id)
+        let isAddingSubtask = note.footerParentID != nil
+        let label = isAddingSubtask ? "Add subtask" : "Add task"
         let draft = Binding(get: { note.draft(for: key) ?? "" },
                             set: { note.saveDraft($0.isEmpty ? nil : $0, for: key) })
         let hasDraft = !draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let submit: () -> Void = { _ = note.submitDraft(key) }
+        let submit = { note.submitFooterDraft(in: key.targetID) }
+        let setSubtaskMode: (Bool) -> Void = { note.setFooterSubtaskMode($0, in: key.targetID) }
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 0) {
                 Button {
@@ -341,9 +346,11 @@ private struct NoteTaskFooter: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Add task")
-                TaskTextField(placeholder: "Add task…", text: draft, palette: palette, isEnabled: isInteractive,
-                              focusRequest: focusRequest, drawsPlaceholderInEditor: true, submit: submit)
+                .accessibilityLabel(label)
+                TaskTextField(placeholder: label + "…", text: draft, palette: palette, isEnabled: isInteractive,
+                              focusRequest: focusRequest, onEscape: { setSubtaskMode(false) },
+                              onTab: { setSubtaskMode(true) }, onBacktab: { setSubtaskMode(false) },
+                              drawsPlaceholderInEditor: true, submit: submit)
 #if SCRATCH_APPKIT_TESTS
                     .environment(\.edgeCapturesFooter, true)
 #endif
@@ -351,6 +358,7 @@ private struct NoteTaskFooter: View {
                     // Keep the former prompt baseline when using the editor's glyph layout.
                     .offset(y: 1)
             }
+            .padding(.leading, isAddingSubtask ? TaskRow.subtaskIndent : 0)
             .padding(.top, verticalPadding + opticalOffset)
             .padding(.bottom, verticalPadding + bottomInset - opticalOffset)
             if let error = note.errorMessage {

@@ -8,6 +8,7 @@ struct TaskGroupView: View {
     let note: NoteTasks
     let palette: NotePalette
     let isFocused: Bool
+    let showsComposer: Bool
 
     @Environment(TaskDrag.self) private var drag
 
@@ -17,18 +18,15 @@ struct TaskGroupView: View {
             ForEach(group.children) { child in
                 row(child)
             }
-            if isFocused, note.editingTaskID == group.id {
+            if showsComposer {
                 let key = DraftKey(.newSubtask, group.id)
                 AddSubtaskRow(palette: palette,
                               text: Binding(get: { note.draft(for: key) ?? "" },
                                             set: { note.saveDraft($0.isEmpty ? nil : $0, for: key) }),
                               onEscape: {
-                                  if note.editingTaskID == group.id { note.leaveEditMode() }
+                                  if note.editingGroupID == group.id { note.leaveEditMode() }
                               },
                               submit: { note.submitDraft(key) })
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TaskDrag.coordinateSpace)) } action: {
-                    drag.subtaskComposerFrame = (group.id, $0)
-                }
             }
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TaskDrag.layoutSpace)) } action: {
@@ -145,7 +143,7 @@ struct TaskActionIcon: View {
 
     var body: some View {
         let size: CGFloat = symbol == .add ? TaskRow.checkboxSize : 14
-        Image(symbol.rawValue)
+        noteIcon(symbol.rawValue)
             .resizable()
             .renderingMode(.template)
             .foregroundStyle(palette.accent.opacity(0.45))
