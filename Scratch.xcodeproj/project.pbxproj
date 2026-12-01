@@ -16,7 +16,7 @@
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
 		180001000000000000000020 = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
-			membershipExceptions = (ScratchApp.swift,);
+			membershipExceptions = (Info.plist, Scratch.icns, ScratchApp.swift,);
 			target = 180001000000000000000021;
 		};
 		18000100000000000000002B = {
@@ -24,10 +24,15 @@
 			membershipExceptions = (run.zsh,);
 			target = 180001000000000000000021;
 		};
+		18000100000000000000002C = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (Info.plist,);
+			target = 180001000000000000000005;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
-		180001000000000000000002 = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (180001000000000000000020,); path = Scratch; sourceTree = "<group>"; };
+		180001000000000000000002 = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (180001000000000000000020, 18000100000000000000002C,); path = Scratch; sourceTree = "<group>"; };
 		180001000000000000000022 = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (18000100000000000000002B,);
@@ -138,6 +143,7 @@
 				CODE_SIGN_IDENTITY = "-";
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Scratch/Info.plist;
 				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ssafwann.scratch;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -152,6 +158,7 @@
 				CODE_SIGN_IDENTITY = "-";
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Scratch/Info.plist;
 				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ssafwann.scratch;
 				PRODUCT_NAME = "$(TARGET_NAME)";
