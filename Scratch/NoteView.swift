@@ -278,12 +278,6 @@ private struct NoteContent: View, Animatable {
                         .foregroundStyle(palette.ink)
                         .lineLimit(1)
                     Spacer(minLength: 6)
-                    Image("chevron-down")
-                        .resizable()
-                        .renderingMode(.template)
-                        .foregroundStyle(palette.accent)
-                        .frame(width: 16, height: 16)
-                        .frame(width: 24, height: 24)
                     remainingPill
                 }
                 .contentShape(Rectangle())
