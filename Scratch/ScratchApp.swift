@@ -1,4 +1,5 @@
 import AppKit
+import OSLog
 import ScratchData
 import ServiceManagement
 
@@ -20,13 +21,19 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     private var note: NoteWindowController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let launch = ScratchLaunch(event: NSAppleEventManager.shared().currentAppleEvent)
         installMainMenu()
-        NSApp.activate()
         let tasks: NoteTasks
         do {
             tasks = try NoteTasks(store: TaskStore.openDefault())
         } catch {
-            NSApp.presentError(error)
+            if launch == .manual {
+                NSApp.activate()
+                NSApp.presentError(error)
+            } else {
+                Logger(subsystem: "com.ssafwann.scratch", category: "launch")
+                    .error("Could not open Scratch at login: \(error.localizedDescription)")
+            }
             NSApp.terminate(nil)
             return
         }
@@ -34,7 +41,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             NSApp.terminate(nil)
         }
         self.note = note
-        note.showInitialWindow()
+        note.showInitialWindow(launch: launch)
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -49,6 +56,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         note?.applicationDidResignActive()
     }
 
+    func applicationDidBecomeActive(_ notification: Notification) {
+        note?.applicationDidBecomeActive()
+    }
+
     private func installMainMenu() {
         let mainMenu = NSMenu()
         let appItem = NSMenuItem()
@@ -57,6 +68,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         let launchAtLogin = appMenu.addItem(withTitle: "Launch at Login", action: #selector(toggleLaunchAtLogin),
                                            keyEquivalent: "")
         launchAtLogin.target = self
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Hide Scratch", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        let hideOthers = appMenu.addItem(withTitle: "Hide Others",
+                                         action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        hideOthers.keyEquivalentModifierMask = [.command, .option]
+        appMenu.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Quit Scratch", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu

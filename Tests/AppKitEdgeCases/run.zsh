@@ -26,36 +26,42 @@ root = Path(sys.argv[1]).resolve()
 app = root / "build/Build/Products/Release/ScratchAppKitTests.app"
 home = root / "home"
 home.mkdir()
-output = root / "probe.stdout"
-errors = root / "probe.stderr"
-output.touch()
-errors.touch()
-try:
-    # Launch as a foreground application so AppKit can really transfer key status.
-    subprocess.run(["open", "-W", "-n", "-a", app, "--stdout", output, "--stderr", errors,
-                    "--env", f"CFFIXED_USER_HOME={home}",
-                    "--env", f"SCRATCH_EDGE_DATABASE={root / 'fixture.sqlite'}"],
-                   timeout=30, check=True)
-except subprocess.TimeoutExpired:
-    # open waits for the application, so a timeout must also stop the fixture.
-    executable = str(app / "Contents/MacOS/ScratchAppKitTests")
-    processes = subprocess.check_output(["ps", "-ax", "-o", "pid=", "-o", "command="], text=True)
-    for process in processes.splitlines():
-        parts = process.strip().split(maxsplit=1)
-        if len(parts) != 2:
-            continue
-        pid, command = parts
-        if command == executable or command.startswith(executable + " "):
-            try:
-                os.kill(int(pid), signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-    raise
-finally:
-    print(errors.read_text(), end="", file=sys.stderr)
-    stdout = output.read_text()
-    print(stdout, end="")
-for prefix, expected in [("EDGE", 8), ("WINDOW", 13)]:
+def run_probe(name, launch_only):
+    output = root / f"{name}.stdout"
+    errors = root / f"{name}.stderr"
+    output.touch()
+    errors.touch()
+    try:
+        # Launch as a foreground application so AppKit can really transfer key status.
+        subprocess.run(["open", "-W", "-n", "-a", app, "--stdout", output, "--stderr", errors,
+                        "--env", f"CFFIXED_USER_HOME={home}",
+                        "--env", f"SCRATCH_EDGE_DATABASE={root / (name + '.sqlite')}",
+                        "--env", f"SCRATCH_EDGE_LAUNCH_ONLY={int(launch_only)}"],
+                       timeout=30, check=True)
+    except subprocess.TimeoutExpired:
+        # open waits for the application, so a timeout must also stop the fixture.
+        executable = str(app / "Contents/MacOS/ScratchAppKitTests")
+        processes = subprocess.check_output(["ps", "-ax", "-o", "pid=", "-o", "command="], text=True)
+        for process in processes.splitlines():
+            parts = process.strip().split(maxsplit=1)
+            if len(parts) != 2:
+                continue
+            pid, command = parts
+            if command == executable or command.startswith(executable + " "):
+                try:
+                    os.kill(int(pid), signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+        raise
+    finally:
+        print(errors.read_text(), end="", file=sys.stderr)
+        stdout = output.read_text()
+        print(stdout, end="")
+    return stdout
+
+# Run startup checks in a fresh process, separate from the focus and drag probes.
+stdout = run_probe("window", False) + run_probe("launch", True)
+for prefix, expected in [("LAUNCH", 5), ("EDGE", 8), ("WINDOW", 16)]:
     lines = [line for line in stdout.splitlines() if line.startswith(prefix + " ")]
     passed = sum(line.startswith(prefix + " PASS ") for line in lines)
     if len(lines) != expected or passed != expected:

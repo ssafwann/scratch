@@ -3,7 +3,7 @@ import SwiftUI
 
 struct ListTabs<CountPill: View>: View {
     private static var tabWidth: CGFloat { 14 }
-    private static var hoverAnimation: Animation { .easeInOut(duration: 0.12) }
+    private var hoverAnimation: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.12) }
 
     let note: NoteTasks
     let palette: NotePalette
@@ -15,6 +15,7 @@ struct ListTabs<CountPill: View>: View {
 
     @State private var hoveredIndex: Int?
     @Environment(TaskDrag.self) private var drag
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var previewIndex: Int? {
         guard isFocused, showsTabs else { return nil }
@@ -95,7 +96,7 @@ struct ListTabs<CountPill: View>: View {
                 Text(preview.map { note.lists[$0].name } ?? note.list.name)
                     .contentTransition(.identity)
                     .opacity(isPreview ? 0.55 : 1)
-                    .animation(Self.hoverAnimation, value: isPreview)
+                    .animation(hoverAnimation, value: isPreview)
             }
             .buttonStyle(.plain)
             .highPriorityGesture(
@@ -120,8 +121,8 @@ struct ListTabs<CountPill: View>: View {
                 .opacity(targeted || selected ? 1 : hovered ? 0.85 : 0.3)
                 .frame(width: 6, height: 6)
                 .scaleEffect(targeted ? 1.9 : hovered ? 1.35 : 1)
-                .animation(Self.hoverAnimation, value: hovered)
-                .animation(Self.hoverAnimation, value: targeted)
+                .animation(hoverAnimation, value: hovered)
+                .animation(hoverAnimation, value: targeted)
                 .frame(width: Self.tabWidth, height: 28)
                 .contentShape(Rectangle())
         }

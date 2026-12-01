@@ -222,6 +222,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
     private let defaults: UserDefaults
     private let presentation: NotePresentation
     private let note: NoteTasks
+    private let shouldReduceMotion: () -> Bool
     private let didClose: () -> Void
     private var frameSaveTimer: Timer?
     private var isMovingWindow = false
@@ -231,12 +232,16 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
     private var transitionID = 0
     private var isTransitioning = false
     private var isPresentingInitialWindow = true
+    private var awaitsInitialActivation = false
 
     private var isUpdatingFrame: Bool { (window as? NotePanel)?.isAdjustingNoteFrame == true }
 
-    init(note: NoteTasks, defaults: UserDefaults = .standard, didClose: @escaping () -> Void) {
+    init(note: NoteTasks, defaults: UserDefaults = .standard,
+         shouldReduceMotion: @escaping () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion },
+         didClose: @escaping () -> Void) {
         self.note = note
         self.defaults = defaults
+        self.shouldReduceMotion = shouldReduceMotion
         self.didClose = didClose
         let pinned = defaults.object(forKey: Self.pinnedKey) as? Bool ?? true
         presentation = NotePresentation(isPinned: pinned)
@@ -289,11 +294,18 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         expandedHeight = panel.frame.height
     }
 
-    func showInitialWindow() {
+    func showInitialWindow(launch: ScratchLaunch) {
         guard let panel = window as? NotePanel else { return }
         // Let AppKit settle the initial key state before SwiftUI lays out the note.
         panel.alphaValue = 0
-        panel.makeKeyAndOrderFront(nil)
+        switch launch {
+        case .manual:
+            NSApp.activate()
+            panel.makeKeyAndOrderFront(nil)
+        case .login:
+            awaitsInitialActivation = true
+            panel.orderFront(nil)
+        }
 
         let hostingView = NoteHostingView(rootView: NoteView(
             presentation: presentation,
@@ -339,6 +351,12 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         // A mouse-up can go to another app after activation changes mid-drag.
         (window as? NotePanel)?.finishInterruptedPointerDrag()
         if presentation.isFocused { resignFocus() }
+    }
+
+    func applicationDidBecomeActive() {
+        guard awaitsInitialActivation else { return }
+        awaitsInitialActivation = false
+        if window?.isKeyWindow == false { window?.makeKeyAndOrderFront(nil) }
     }
 
     private func resignFocus() {
@@ -545,6 +563,10 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func transition(showsEdges: Bool, showsTasks: Bool) {
+        if shouldReduceMotion() {
+            applyFocusImmediately(presentation.isFocused)
+            return
+        }
         transitionID += 1
         let id = transitionID
         isTransitioning = true
@@ -651,7 +673,8 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         }
 
         let frame = NSRectFromString(saved)
-        guard !frame.isEmpty, let screen = screen(containing: frame) else {
+        let savedScreen = screen(containing: frame)
+        guard !frame.isEmpty, let screen = savedScreen ?? panel.screen ?? NSScreen.main else {
             panel.center()
             return
         }
@@ -659,8 +682,11 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         let bounds = screen.visibleFrame
         let size = Self.clampedSize(NSSize(width: min(frame.width, bounds.width),
                                           height: min(frame.height, bounds.height)))
-        let x = max(bounds.minX, min(frame.minX, bounds.maxX - size.width))
-        let y = max(bounds.minY, min(frame.maxY - size.height, bounds.maxY - size.height))
+        let origin = savedScreen != nil
+            ? NSPoint(x: frame.minX, y: frame.maxY - size.height)
+            : NSPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2)
+        let x = max(bounds.minX, min(origin.x, bounds.maxX - size.width))
+        let y = max(bounds.minY, min(origin.y, bounds.maxY - size.height))
         panel.setFrame(NSRect(x: x, y: y, width: size.width, height: size.height), display: false)
     }
 
