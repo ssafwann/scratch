@@ -27,6 +27,7 @@ final class NotePanel: NSPanel {
     var onFocusClick: (() -> Void)?
     var onEscape: (() -> Bool)?
     var onIdleTab: (() -> Bool)?
+    var onIndentationUndo: ((Bool) -> Bool)?
     private var pointerDrag: PointerDrag?
     private var dragDisplayLink: CADisplayLink?
     private var pendingDragMove: DragMove?
@@ -40,6 +41,16 @@ final class NotePanel: NSPanel {
             return
         }
         super.keyDown(with: event)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        if isKeyWindow, event.charactersIgnoringModifiers?.lowercased() == "z",
+           modifiers == .command || modifiers == [.command, .shift],
+           onIndentationUndo?(modifiers.contains(.shift)) == true {
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
     }
 
     override func sendEvent(_ event: NSEvent) {
@@ -304,6 +315,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
             presentation.requestFooterFocus()
             return true
         }
+        panel.onIndentationUndo = { [weak self] redo in self?.note.undoIndentation(redo: redo) ?? false }
         panel.contentMinSize = Self.minimumSize
         panel.minSize = Self.minimumSize
         restoreFrame(of: panel)

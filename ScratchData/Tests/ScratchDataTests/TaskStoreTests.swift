@@ -81,6 +81,21 @@ struct TaskStoreTests {
         #expect(try store.tasks(in: 1).map(\.isCompleted) == [true])
     }
 
+    @Test func movingTheOnlyChildCanRestorePriorParentCompletion() throws {
+        let store = try TaskStore()
+        let parent = try store.addTask("Open parent", to: 1)
+        let task = try store.addTask("Completed task", to: 1)
+        try store.toggleTask(task.id)
+        try store.moveTask(task.id, to: 1, parentID: parent.id)
+        #expect(try store.tasks(in: 1).map(\.isCompleted) == [true, true])
+
+        try store.moveTask(task.id, to: 1, emptySourceParentCompletion: false)
+        let restored = try store.tasks(in: 1)
+        #expect(restored.map(\.id) == [parent.id, task.id])
+        #expect(restored.map(\.indentLevel) == [0, 0])
+        #expect(restored.map(\.isCompleted) == [false, true])
+    }
+
     @Test func reopeningAnOlderDatabaseCompletesParentsWithAllSubtasksChecked() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

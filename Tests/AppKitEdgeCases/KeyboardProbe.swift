@@ -14,12 +14,16 @@ extension NoteWindowController {
             }
             return false
         }
-        func sendKey(_ code: UInt16, _ characters: String) {
-            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+        func sendKey(_ code: UInt16, _ characters: String, modifiers: NSEvent.ModifierFlags = []) {
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
                                                windowNumber: panel.windowNumber, context: nil, characters: characters,
                                                charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)
             else { return }
-            panel.sendEvent(event)
+            if modifiers.contains(.command) {
+                NSApp.sendEvent(event)
+            } else {
+                panel.sendEvent(event)
+            }
         }
         func editor(in view: NSView, containing text: String) -> NSTextView? {
             if let editor = view as? NSTextView, editor.string == text { return editor }
@@ -83,10 +87,11 @@ extension NoteWindowController {
             next.removeFromSuperview()
             panel.autorecalculatesKeyViewLoop = recalculatesKeyViewLoop
         }
-        taskEditor.nextKeyView = next
+        let firstTaskOrder = edgeNote.tasks
         sendKey(48, "\t")
-        result("Tab from a task follows the key view loop without changing its text",
-               next.currentEditor() != nil && next.currentEditor() === panel.firstResponder && edgeNote.draft(for: taskKey) == "Unfinished edit")
+        result("Tab on the first task keeps its hierarchy, focus and draft",
+               panel.firstResponder === taskEditor && edgeNote.tasks == firstTaskOrder
+               && edgeNote.draft(for: taskKey) == "Unfinished edit")
         let control = KeyboardProbeButton(title: "Focused control", target: nil, action: nil)
         host.addSubview(control)
         panel.makeFirstResponder(control)
@@ -110,7 +115,7 @@ extension NoteWindowController {
         panel.makeFirstResponder(subtask)
         subtask.nextKeyView = next
         sendKey(48, "\t")
-        result("Tab from a subtask follows the key view loop without changing its text",
+        result("Tab from Add subtask follows the key view loop without changing the draft",
                next.currentEditor() != nil && next.currentEditor() === panel.firstResponder
                && edgeNote.draft(for: subtaskKey) == "Unfinished subtask")
         panel.makeFirstResponder(subtask)
@@ -118,6 +123,64 @@ extension NoteWindowController {
         result("Escape leaves subtask editing with the draft intact",
                panel.firstResponder !== subtask && edgeNote.editingTaskID == nil
                && edgeNote.draft(for: subtaskKey) == "Unfinished subtask")
+
+        edgeNote.saveDraft("Task to indent", for: draftKey)
+        guard edgeNote.submitDraft(draftKey), let moved = edgeNote.tasks.last else { return }
+        edgeNote.toggle(moved)
+        edgeNote.beginEditing(moved)
+        let movedKey = DraftKey(.taskEdit, moved.id)
+        let editedText = "Draft 🧪\nsecond line"
+        edgeNote.saveDraft(editedText, for: movedKey)
+        let reachedMoved = await until { (panel.firstResponder as? NSTextView)?.string == editedText }
+        guard reachedMoved, let movedEditor = panel.firstResponder as? NSTextView else { return }
+        let caret = NSRange(location: 8, length: 0)
+        movedEditor.setSelectedRange(caret)
+        func editorRetained() -> Bool {
+            guard let editor = panel.firstResponder as? NSTextView else { return false }
+            return editor.string == editedText && editor.selectedRange() == caret
+                && edgeNote.editingTaskID == moved.id && edgeNote.draft(for: movedKey) == editedText
+        }
+        sendKey(48, "\t")
+        let indented = await until { edgeNote.tasks.last?.indentLevel == 1 && editorRetained() }
+        result("Tab indents under the previous parent and preserves completion, draft and caret",
+               indented && edgeNote.tasks.last?.id == moved.id && edgeNote.tasks.last?.isCompleted == true
+               && edgeNote.tasks.last?.text == moved.text && edgeNote.subtaskCount(for: task.id) == 1)
+
+        let nested = edgeNote.tasks
+        sendKey(48, "\t")
+        result("Tab on an existing subtask leaves it alone", edgeNote.tasks == nested && editorRetained())
+        sendKey(6, "z", modifiers: .command)
+        let undone = await until { edgeNote.tasks.last?.indentLevel == 0 && editorRetained() }
+        result("Undo restores the original position and the childless parent's completion",
+               undone && edgeNote.tasks.first?.isCompleted == false && edgeNote.tasks.last?.isCompleted == true)
+        sendKey(6, "Z", modifiers: [.command, .shift])
+        let redone = await until { edgeNote.tasks == nested && editorRetained() }
+        result("Redo restores indentation without replacing the draft or caret", redone)
+
+        edgeNote.saveDraft("Remaining sibling", for: subtaskKey)
+        guard edgeNote.submitDraft(subtaskKey), let sibling = edgeNote.tasks.last else { return }
+        sendKey(48, "\u{19}", modifiers: .shift)
+        let promoted = await until { edgeNote.tasks.last?.id == moved.id && editorRetained() }
+        result("Shift-Tab promotes after the parent group while keeping siblings in place",
+               promoted && edgeNote.tasks.map(\.id) == [task.id, sibling.id, moved.id]
+               && edgeNote.tasks.map(\.indentLevel) == [0, 1, 0] && edgeNote.tasks.last?.isCompleted == true)
+        sendKey(6, "z", modifiers: .command)
+        let nestedAgain = await until { editorRetained() && edgeNote.tasks.map(\.id) == [task.id, moved.id, sibling.id] }
+        result("Undo promotion restores the exact sibling slot",
+               nestedAgain && edgeNote.tasks.map(\.indentLevel) == [0, 1, 1])
+
+        edgeNote.saveDraft("Parent with children", for: draftKey)
+        guard edgeNote.submitDraft(draftKey), let parent = edgeNote.tasks.last else { return }
+        let childKey = DraftKey(.newSubtask, parent.id)
+        edgeNote.saveDraft("Keeps its parent", for: childKey)
+        guard edgeNote.submitDraft(childKey) else { return }
+        edgeNote.beginEditing(parent)
+        let reachedParent = await until { (panel.firstResponder as? NSTextView)?.string == parent.text }
+        let parentOrder = edgeNote.tasks
+        sendKey(48, "\t")
+        result("Tab leaves a parent with children and its focus in place",
+               reachedParent && (panel.firstResponder as? NSTextView)?.string == parent.text
+               && edgeNote.tasks == parentOrder && edgeNote.errorMessage == nil)
         selectList(at: 1)
     }
 }

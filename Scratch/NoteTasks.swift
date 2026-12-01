@@ -2,6 +2,10 @@ import Foundation
 import Observation
 import ScratchData
 
+enum TaskIndentation {
+    case indent, unindent
+}
+
 @MainActor
 @Observable
 final class NoteTasks {
@@ -24,6 +28,8 @@ final class NoteTasks {
     private(set) var isRenaming = false
     private(set) var editingTaskID: Int64?
     private(set) var errorMessage: String?
+    @ObservationIgnored var editingSelection: NSRange?
+    @ObservationIgnored private var indentationHistories: [Int64: UndoManager] = [:]
     private var completedOptions: [String: Int]
     private var checklist: Checklist
     private var drafts: [DraftKey: String]
@@ -92,6 +98,7 @@ final class NoteTasks {
     }
 
     private func restoreEditor() {
+        editingSelection = nil
         isRenaming = draft(for: DraftKey(.listTitle, list.id)) != nil
         editingTaskID = isRenaming ? nil : visibleGroups.lazy
             .flatMap { [$0.parent] + $0.children }
@@ -171,12 +178,82 @@ final class NoteTasks {
         return tasks.dropFirst(index + 1).prefix { $0.indentLevel == 1 }.count
     }
 
-    func moveTask(_ id: Int64, to destination: TaskDropPosition) {
-        guard flushPendingDrafts() else { return }
-        update {
+    @discardableResult
+    func moveTask(
+        _ id: Int64, to destination: TaskDropPosition, emptySourceParentCompletion: Bool? = nil
+    ) -> Bool {
+        guard flushPendingDrafts() else { return false }
+        return update {
             try store.moveTask(id, to: destination.listID, parentID: destination.parentID,
-                               beforeTaskID: destination.beforeTaskID)
+                               beforeTaskID: destination.beforeTaskID,
+                               emptySourceParentCompletion: emptySourceParentCompletion)
         }
+    }
+
+    func changeIndentation(of id: Int64, _ direction: TaskIndentation) {
+        guard editingTaskID == id, let index = tasks.firstIndex(where: { $0.id == id }) else { return }
+        let depth = tasks[index].indentLevel
+        let following = tasks.dropFirst(index + 1)
+        var destination = TaskDropPosition(listID: list.id)
+        switch direction {
+        case .indent:
+            guard depth == 0, following.first?.indentLevel != 1,
+                  draft(for: DraftKey(.newSubtask, id)) == nil,
+                  let groupIndex = visibleGroups.firstIndex(where: { $0.id == id }), groupIndex > 0
+            else { return }
+            destination.parentID = visibleGroups[groupIndex - 1].id
+        case .unindent:
+            guard depth == 1 else { return }
+            // The promoted task follows the entire group. Later siblings keep their parent.
+            destination.beforeTaskID = following.first(where: { $0.indentLevel == 0 })?.id
+        }
+        moveIndentation(of: id, to: destination)
+    }
+
+    func undoIndentation(redo: Bool) -> Bool {
+        guard let history = indentationHistories[list.id] else { return false }
+        if redo, history.canRedo {
+            history.redo()
+        } else if !redo, history.canUndo {
+            history.undo()
+        } else {
+            return false
+        }
+        return true
+    }
+
+    private func moveIndentation(
+        of id: Int64, to destination: TaskDropPosition, emptySourceParentCompletion: Bool? = nil
+    ) {
+        guard destination.listID == list.id,
+              let index = tasks.firstIndex(where: { $0.id == id }) else { return }
+        let task = tasks[index]
+        let following = tasks.dropFirst(index + 1)
+        let parentID = task.indentLevel == 1 ? tasks.prefix(index).last(where: { $0.indentLevel == 0 })?.id : nil
+        let nextSiblingID = task.indentLevel == 0
+            ? following.first(where: { $0.indentLevel == 0 })?.id
+            : following.prefix { $0.indentLevel == 1 }.first?.id
+        let origin = TaskDropPosition(listID: list.id, parentID: parentID, beforeTaskID: nextSiblingID)
+        let previousCompletion: Bool? = destination.parentID.flatMap { parentID in
+            guard subtaskCount(for: parentID) == 0,
+                  let parent = tasks.first(where: { $0.id == parentID }),
+                  parent.isCompleted != task.isCompleted else { return nil }
+            return parent.isCompleted
+        }
+        guard moveTask(id, to: destination, emptySourceParentCompletion: emptySourceParentCompletion)
+        else { return }
+
+        let history = indentationHistories[destination.listID] ?? UndoManager()
+        history.groupsByEvent = false
+        indentationHistories[destination.listID] = history
+        let startsGroup = !history.isUndoing && !history.isRedoing
+        if startsGroup { history.beginUndoGrouping() }
+        history.registerUndo(withTarget: self) { note in
+            MainActor.assumeIsolated {
+                note.moveIndentation(of: id, to: origin, emptySourceParentCompletion: previousCompletion)
+            }
+        }
+        if startsGroup { history.endUndoGrouping() }
     }
 
     func clearCompleted() {
@@ -233,6 +310,7 @@ final class NoteTasks {
     }
 
     func leaveEditMode() {
+        editingSelection = nil
         isRenaming = false
         editingTaskID = nil
     }
@@ -269,6 +347,7 @@ final class NoteTasks {
     func beginEditing(_ task: NoteTask) {
         guard task.listID == list.id, editingTaskID != task.id,
               finishActiveEditor() else { return }
+        editingSelection = nil
         editingTaskID = task.id
     }
 

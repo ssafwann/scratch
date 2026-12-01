@@ -1,6 +1,11 @@
 import AppKit
 import SwiftUI
 
+struct TaskEditorIndentation {
+    let selection: Binding<NSRange?>
+    let change: (TaskIndentation) -> Void
+}
+
 struct TaskTextField: View {
     static let minimumMultilineHeight: CGFloat = 19
 
@@ -14,13 +19,15 @@ struct TaskTextField: View {
     var focusRequest = 0
     var onEscape: (() -> Void)?
     var onTab: (() -> Void)?
+    var indentation: TaskEditorIndentation?
     var drawsPlaceholderInEditor = false
     let submit: () -> Void
 
     var body: some View {
         Editor(text: $text, palette: palette, label: placeholder, autofocus: autofocus, singleLine: singleLine, fontSize: fontSize,
                isEnabled: isEnabled, focusRequest: focusRequest,
-               onEscape: onEscape, onTab: onTab, drawsPlaceholderInEditor: drawsPlaceholderInEditor, submit: submit)
+               onEscape: onEscape, onTab: onTab, indentation: indentation,
+               drawsPlaceholderInEditor: drawsPlaceholderInEditor, submit: submit)
             // Give AppKit room to draw the caret at the edges without shifting the text.
             .padding(.horizontal, -Editor.caretInset)
             .overlay(alignment: .topLeading) {
@@ -49,6 +56,7 @@ private struct Editor: NSViewRepresentable {
     let focusRequest: Int
     let onEscape: (() -> Void)?
     let onTab: (() -> Void)?
+    let indentation: TaskEditorIndentation?
     let drawsPlaceholderInEditor: Bool
     let submit: () -> Void
 
@@ -90,6 +98,7 @@ private struct Editor: NSViewRepresentable {
         editor.submit = submit
         editor.onEscape = onEscape
         editor.onTab = onTab
+        editor.indentation = indentation
         if !isEnabled, editor.window?.firstResponder === editor {
             editor.window?.makeFirstResponder(nil)
         }
@@ -153,6 +162,12 @@ private struct Editor: NSViewRepresentable {
             guard let editor = notification.object as? NSTextView else { return }
             text.wrappedValue = editor.string
         }
+
+        func textViewDidChangeSelection(_ notification: Notification) {
+            guard let editor = notification.object as? TaskEditor,
+                  editor.window?.firstResponder === editor else { return }
+            editor.indentation?.selection.wrappedValue = editor.selectedRange()
+        }
     }
 }
 
@@ -162,6 +177,7 @@ private final class TaskEditor: NSTextView {
     var submit: (() -> Void)?
     var onEscape: (() -> Void)?
     var onTab: (() -> Void)?
+    var indentation: TaskEditorIndentation?
     var placeholder: NSAttributedString? {
         didSet {
             if showsPlaceholder, oldValue != placeholder { needsDisplay = true }
@@ -198,20 +214,39 @@ private final class TaskEditor: NSTextView {
     func requestFocus() {
         Task { @MainActor [weak self] in
             guard let self, isEditable, window?.isKeyWindow == true else { return }
-            if window?.makeFirstResponder(self) == true, singleLine { moveToEndOfDocument(nil) }
+            let selection = indentation?.selection.wrappedValue
+            guard window?.makeFirstResponder(self) == true else { return }
+            if let selection {
+                // Moving between task groups recreates the editor. Restore its UTF-16 range.
+                let length = string.utf16.count
+                let location = min(selection.location, length)
+                let range = NSRange(location: location, length: min(selection.length, length - location))
+                setSelectedRange(range)
+                scrollRangeToVisible(range)
+            } else if singleLine {
+                moveToEndOfDocument(nil)
+            }
         }
     }
 
     override func insertTab(_ sender: Any?) {
         if let onTab {
             onTab()
+        } else if let indentation {
+            indentation.selection.wrappedValue = selectedRange()
+            indentation.change(.indent)
         } else {
             window?.selectKeyView(following: self)
         }
     }
 
     override func insertBacktab(_ sender: Any?) {
-        window?.selectKeyView(preceding: self)
+        if let indentation {
+            indentation.selection.wrappedValue = selectedRange()
+            indentation.change(.unindent)
+        } else {
+            window?.selectKeyView(preceding: self)
+        }
     }
 
     override func keyDown(with event: NSEvent) {
