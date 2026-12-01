@@ -23,7 +23,7 @@ struct NoteToolbar: View {
             themeButton
             checklistOptionsButton
             if note.hasCompletedTasks {
-                button("wand-sparkles", label: "Clear completed tasks", opacity: 0.75, action: note.clearCompleted)
+                button("wand-sparkles", label: "Clear completed tasks", opacity: 0.93, action: note.clearCompleted)
             }
             Spacer()
                 .frame(height: 24)
@@ -31,7 +31,7 @@ struct NoteToolbar: View {
                     action: { reportDragFrame($0) }
             button("chevron-up", label: "Collapse Note", action: toggleCollapse)
             button(isPinned ? "pin-filled" : "pin", label: isPinned ? "Unpin Note" : "Pin Note",
-                   size: 15, action: togglePin)
+                   size: 14, action: togglePin)
             button("x", label: "Close", action: close)
         }
         .padding(.horizontal, NotePresentation.contentPadding)
@@ -42,8 +42,8 @@ struct NoteToolbar: View {
         let label = isDark ? "Switch to light mode" : "Switch to dark mode"
         return Button(action: toggleAppearance) {
             ZStack {
-                themeIcon("sun", visible: !isDark, hiddenAngle: -90)
-                themeIcon("moon", visible: isDark, hiddenAngle: 90)
+                themeIcon("sun", visible: isDark, hiddenAngle: -90)
+                themeIcon("moon", visible: !isDark, hiddenAngle: 90)
             }
             .frame(width: Self.iconSize, height: Self.iconSize)
             .accessibilityHidden(true)
@@ -66,9 +66,7 @@ struct NoteToolbar: View {
 
     private var checklistOptionsButton: some View {
         Button(action: toggleChecklistOptions) {
-            Image(systemName: "line.horizontal.3.decrease.circle")
-                .font(.system(size: Self.iconSize, weight: .medium))
-                .foregroundStyle(palette.accent)
+            toolbarIcon("list-checks")
         }
         .buttonStyle(ToolbarButtonStyle())
         .accessibilityLabel("Completed tasks")
@@ -108,7 +106,7 @@ private struct ToolbarButtonFeedback: ViewModifier {
     @State private var isHovered = false
 
     func body(content: Content) -> some View {
-        let tintOpacity = isPressed ? 0.58 : (isHovered ? 0.70 : 1)
+        let tintOpacity = isPressed ? 0.67 : (isHovered ? 0.77 : 1)
         return content
             .opacity(tintOpacity)
             .frame(width: 24, height: 24)
