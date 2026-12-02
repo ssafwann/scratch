@@ -33,4 +33,8 @@ For changes to window behavior, keyboard shortcuts, or editing, run the AppKit f
 Tests/AppKitEdgeCases/run.zsh
 ```
 
-The fixture uses a temporary database and isolated preferences. It needs to become the active app during focus tests. [GitHub Actions](.github/workflows/macos.yml) runs the storage tests, verifies the universal Release build, and compiles the fixture. The foreground checks run locally.
+The fixture uses a temporary database and isolated preferences. It needs to become the active app during focus tests. [GitHub Actions](.github/workflows/macos.yml) runs the storage tests, verifies the universal Release build, compiles the fixture, and tests the installer with the packaged app. The foreground checks run locally.
+
+## Release
+
+Download the `Scratch-macOS` artifact from the successful workflow run for the release commit on `main`. It contains `Scratch.zip` and `Scratch.zip.sha256`. Test the extracted app and first launch on a clean Mac. Draft a [GitHub release](https://github.com/ssafwann/scratch/releases) with a tag matching the app version, such as `v1.0.0`, targeting that exact commit. Attach both files, then publish the release when it is ready.
