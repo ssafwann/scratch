@@ -27,7 +27,8 @@ final class NotePanel: NSPanel {
     var onFocusClick: (() -> Void)?
     var onEscape: (() -> Bool)?
     var onIdleTab: (() -> Bool)?
-    var onIndentationUndo: ((Bool) -> Bool)?
+    var contentHistoryName: ((Bool) -> String?)?
+    var onContentHistory: ((Bool) -> Void)?
     private var pointerDrag: PointerDrag?
     private var dragDisplayLink: CADisplayLink?
     private var pendingDragMove: DragMove?
@@ -46,11 +47,58 @@ final class NotePanel: NSPanel {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
         if isKeyWindow, event.charactersIgnoringModifiers?.lowercased() == "z",
-           modifiers == .command || modifiers == [.command, .shift],
-           onIndentationUndo?(modifiers.contains(.shift)) == true {
+           modifiers == .command || modifiers == [.command, .shift] {
+            performHistory(redo: modifiers.contains(.shift))
             return true
         }
         return super.performKeyEquivalent(with: event)
+    }
+
+    private var activeTextEditor: NSTextView? {
+        guard let editor = firstResponder as? NSTextView, editor.isEditable else { return nil }
+        return editor
+    }
+
+    static func addHistoryItems(to menu: NSMenu) {
+        let action = #selector(performHistoryMenuItem(_:))
+        menu.addItem(withTitle: "Undo", action: action, keyEquivalent: "z")
+        let redo = menu.addItem(withTitle: "Redo", action: action, keyEquivalent: "z")
+        redo.tag = 1
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        menu.addItem(.separator())
+    }
+
+    override func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard item.action == #selector(performHistoryMenuItem(_:)) else { return super.validateMenuItem(item) }
+        let state = historyMenuTitle(redo: item.tag == 1)
+        item.title = state.title
+        return isKeyWindow && state.enabled
+    }
+
+    @objc private func performHistoryMenuItem(_ item: NSMenuItem) {
+        if isKeyWindow { performHistory(redo: item.tag == 1) }
+    }
+
+    func historyMenuTitle(redo: Bool) -> (title: String, enabled: Bool) {
+        let verb = redo ? "Redo" : "Undo"
+        if let editor = activeTextEditor {
+            guard !editor.hasMarkedText(), let history = editor.undoManager else { return (verb, false) }
+            return (redo ? history.redoMenuItemTitle : history.undoMenuItemTitle,
+                    redo ? history.canRedo : history.canUndo)
+        }
+        guard let name = contentHistoryName?(redo) else { return (verb, false) }
+        return ("\(verb) \(name)", true)
+    }
+
+    func performHistory(redo: Bool) {
+        if let editor = activeTextEditor {
+            guard !editor.hasMarkedText(), let history = editor.undoManager else { return }
+            editor.breakUndoCoalescing()
+            if redo, history.canRedo { history.redo() }
+            if !redo, history.canUndo { history.undo() }
+        } else {
+            onContentHistory?(redo)
+        }
     }
 
     override func sendEvent(_ event: NSEvent) {
@@ -315,7 +363,8 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
             presentation.requestFooterFocus()
             return true
         }
-        panel.onIndentationUndo = { [weak self] redo in self?.note.undoIndentation(redo: redo) ?? false }
+        panel.contentHistoryName = { [weak self] redo in self?.note.historyActionName(redo: redo) }
+        panel.onContentHistory = { [weak self] redo in self?.note.applyHistory(redo: redo) }
         panel.contentMinSize = Self.minimumSize
         panel.minSize = Self.minimumSize
         restoreFrame(of: panel)

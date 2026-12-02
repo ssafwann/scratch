@@ -50,6 +50,7 @@ extension NoteWindowController {
         } else { result("subtask test has a parent", false) }
 
         await runKeyboardAudit()
+        runHistoryAudit()
 
         for i in 0..<40 {
             edgeToggleCollapse()

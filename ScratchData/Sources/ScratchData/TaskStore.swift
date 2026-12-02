@@ -205,6 +205,79 @@ public final class TaskStore: Sendable {
         try database.read { db in try Self.tasks(in: listID, db: db) }
     }
 
+    /// Fetch the new checklist inside the write so a failed read rolls back the action too.
+    public func mutate(_ mutation: TaskMutation, in listID: Int64) throws -> [NoteTask] {
+        try database.write { db in
+            if let id = mutation.taskID, try Self.task(id, db: db).listID != listID {
+                throw TaskStoreError.invalidDestination
+            }
+            switch mutation {
+            case .create(let text, let parentID, let draft):
+                _ = try Self.addTask(text, to: listID, parentID: parentID, consuming: draft, db: db)
+            case .edit(let id, let text):
+                try Self.editTask(id, text: text, db: db)
+            case .toggle(let id):
+                try Self.toggleTask(id, db: db)
+            case .delete(let id):
+                try Self.deleteTask(id, db: db)
+            case .clearCompleted:
+                try Self.clearCompleted(in: listID, db: db)
+            case .move(let id, let destination, let parentID, let beforeTaskID):
+                try Self.moveTask(id, to: destination, parentID: parentID, beforeTaskID: beforeTaskID,
+                                  emptySourceParentCompletion: nil, db: db)
+            }
+            return try Self.tasks(in: listID, db: db)
+        }
+    }
+
+    public func apply(_ change: TaskChange, redo: Bool) throws -> [NoteTask] {
+        try database.write { db in
+            let listID = change.listID
+            for task in redo ? change.removed : change.inserted {
+                guard task.listID == listID, try Self.task(task.id, db: db) == task
+                else { throw TaskStoreError.invalidChecklist }
+                try db.execute(sql: "DELETE FROM tasks WHERE id = ?", arguments: [task.id])
+            }
+            for task in redo ? change.inserted : change.removed {
+                guard task.listID == listID else { throw TaskStoreError.invalidChecklist }
+                try db.execute(sql: """
+                    INSERT INTO tasks (id, listID, text, isCompleted, position, indentLevel) VALUES (?, ?, ?, ?, ?, ?)
+                    """, arguments: [task.id, listID, task.text, task.isCompleted, task.position, task.indentLevel])
+            }
+            for position in change.positions {
+                try db.execute(sql: "UPDATE tasks SET position = ? WHERE listID = ? AND id = ? AND position = ?",
+                               arguments: [redo ? position.after : position.before, listID, position.id,
+                                           redo ? position.before : position.after])
+                guard db.changesCount == 1 else { throw TaskStoreError.invalidChecklist }
+            }
+            for record in change.records {
+                let expected = redo ? record.before : record.after
+                let target = redo ? record.after : record.before
+                guard expected.listID == listID, target.listID == listID,
+                      try Self.task(expected.id, db: db) == expected
+                else { throw TaskStoreError.invalidChecklist }
+                try db.execute(sql: """
+                    UPDATE tasks SET text = ?, isCompleted = ?, position = ?, indentLevel = ? WHERE id = ?
+                    """, arguments: [target.text, target.isCompleted, target.position, target.indentLevel, target.id])
+            }
+            let tasks = try Self.tasks(in: listID, db: db)
+            guard tasks.first?.indentLevel != 1,
+                  tasks.enumerated().allSatisfy({ $0.offset == $0.element.position })
+            else { throw TaskStoreError.invalidChecklist }
+            return tasks
+        }
+    }
+
+    /// History changes committed content without consuming the current title draft.
+    public func restoreListName(_ listID: Int64, from expected: String, to name: String) throws -> TaskList {
+        try database.write { db in
+            try db.execute(sql: "UPDATE lists SET name = ? WHERE id = ? AND name = ?",
+                           arguments: [name, listID, expected])
+            guard db.changesCount == 1 else { throw TaskStoreError.invalidChecklist }
+            return TaskList(id: listID, name: name)
+        }
+    }
+
     @discardableResult
     public func renameList(_ listID: Int64, to name: String) throws -> TaskList {
         let name = try Self.validatedText(name)
@@ -224,115 +297,135 @@ public final class TaskStore: Sendable {
 
     @discardableResult
     public func addTask(_ text: String, to listID: Int64, parentID: Int64?, consuming key: DraftKey?) throws -> NoteTask {
+        try database.write { db in
+            try Self.addTask(text, to: listID, parentID: parentID, consuming: key, db: db)
+        }
+    }
+
+    private static func addTask(_ text: String, to listID: Int64, parentID: Int64?, consuming key: DraftKey?, db: Database) throws -> NoteTask {
         if let key, key != DraftKey(.newTask, listID), key != parentID.map({ DraftKey(.newSubtask, $0) }) {
             throw TaskStoreError.invalidDestination
         }
         let text = try Self.validatedText(text)
-        return try database.write { db in
-            try Self.requireList(listID, db: db)
-            var position = try Self.endOfList(listID, db: db)
-            if let parentID {
-                guard let parent = try NoteTask.fetchOne(db, key: parentID),
-                      parent.listID == listID, parent.indentLevel == 0
-                else { throw TaskStoreError.invalidDestination }
-                if let nextParent = try Self.nextParentPosition(after: parent, db: db) {
-                    position = nextParent
-                    try db.execute(
-                        sql: "UPDATE tasks SET position = position + 1 WHERE listID = ? AND position >= ?",
-                        arguments: [listID, position]
-                    )
-                }
-                if parent.isCompleted { try Self.setCompletion(false, of: parentID, db: db) }
+        try Self.requireList(listID, db: db)
+        var position = try Self.endOfList(listID, db: db)
+        if let parentID {
+            guard let parent = try NoteTask.fetchOne(db, key: parentID),
+                  parent.listID == listID, parent.indentLevel == 0
+            else { throw TaskStoreError.invalidDestination }
+            if let nextParent = try Self.nextParentPosition(after: parent, db: db) {
+                position = nextParent
+                try db.execute(
+                    sql: "UPDATE tasks SET position = position + 1 WHERE listID = ? AND position >= ?",
+                    arguments: [listID, position]
+                )
             }
-            try db.execute(
-                sql: "INSERT INTO tasks (listID, text, position, indentLevel) VALUES (?, ?, ?, ?)",
-                arguments: [listID, text, position, parentID == nil ? 0 : 1]
-            )
-            let task = try Self.task(db.lastInsertedRowID, db: db)
-            if let key {
-                try Self.removeDraft(key, db: db)
-            }
-            return task
+            if parent.isCompleted { try Self.setCompletion(false, of: parentID, db: db) }
         }
+        try db.execute(
+            sql: "INSERT INTO tasks (listID, text, position, indentLevel) VALUES (?, ?, ?, ?)",
+            arguments: [listID, text, position, parentID == nil ? 0 : 1]
+        )
+        let task = try Self.task(db.lastInsertedRowID, db: db)
+        if let key {
+            try Self.removeDraft(key, db: db)
+        }
+        return task
     }
 
     public func editTask(_ id: Int64, text: String) throws {
-        let text = try Self.validatedText(text)
         try database.write { db in
-            try db.execute(sql: "UPDATE tasks SET text = ? WHERE id = ?", arguments: [text, id])
-            guard db.changesCount > 0 else { throw TaskStoreError.taskNotFound }
-            try Self.removeDraft(DraftKey(.taskEdit, id), db: db)
+            try Self.editTask(id, text: text, db: db)
         }
+    }
+
+    private static func editTask(_ id: Int64, text: String, db: Database) throws {
+        let text = try Self.validatedText(text)
+        try db.execute(sql: "UPDATE tasks SET text = ? WHERE id = ?", arguments: [text, id])
+        guard db.changesCount > 0 else { throw TaskStoreError.taskNotFound }
+        try Self.removeDraft(DraftKey(.taskEdit, id), db: db)
     }
 
     public func toggleTask(_ id: Int64) throws {
         try database.write { db in
-            let task = try Self.task(id, db: db)
-            let completed = !task.isCompleted
-            if task.indentLevel == 0 {
-                let end = try Self.lastGroupPosition(for: task, db: db)
-                try db.execute(sql: """
-                    UPDATE tasks SET isCompleted = ?
-                    WHERE listID = ? AND position BETWEEN ? AND ? AND isCompleted != ?
-                    """, arguments: [completed, task.listID, task.position, end, completed])
-            } else {
-                try Self.setCompletion(completed, of: id, db: db)
-                try Self.updateParentCompletion(Self.parentID(of: task, db: db), db: db)
-            }
+            try Self.toggleTask(id, db: db)
+        }
+    }
+
+    private static func toggleTask(_ id: Int64, db: Database) throws {
+        let task = try Self.task(id, db: db)
+        let completed = !task.isCompleted
+        if task.indentLevel == 0 {
+            let end = try Self.lastGroupPosition(for: task, db: db)
+            try db.execute(sql: """
+                UPDATE tasks SET isCompleted = ?
+                WHERE listID = ? AND position BETWEEN ? AND ? AND isCompleted != ?
+                """, arguments: [completed, task.listID, task.position, end, completed])
+        } else {
+            try Self.setCompletion(completed, of: id, db: db)
+            try Self.updateParentCompletion(Self.parentID(of: task, db: db), db: db)
         }
     }
 
     public func deleteTask(_ id: Int64) throws {
         try database.write { db in
-            let task = try Self.task(id, db: db)
-            let parentID = try Self.parentID(of: task, db: db)
-            let end = try Self.lastGroupPosition(for: task, db: db)
-            try db.execute(
-                sql: "DELETE FROM tasks WHERE listID = ? AND position BETWEEN ? AND ?",
-                arguments: [task.listID, task.position, end]
-            )
-            let removed = db.changesCount
-            try db.execute(
-                sql: "UPDATE tasks SET position = position - ? WHERE listID = ? AND position > ?",
-                arguments: [removed, task.listID, end]
-            )
-            try Self.updateParentCompletion(parentID, db: db)
+            try Self.deleteTask(id, db: db)
         }
+    }
+
+    private static func deleteTask(_ id: Int64, db: Database) throws {
+        let task = try Self.task(id, db: db)
+        let parentID = try Self.parentID(of: task, db: db)
+        let end = try Self.lastGroupPosition(for: task, db: db)
+        try db.execute(
+            sql: "DELETE FROM tasks WHERE listID = ? AND position BETWEEN ? AND ?",
+            arguments: [task.listID, task.position, end]
+        )
+        let removed = db.changesCount
+        try db.execute(
+            sql: "UPDATE tasks SET position = position - ? WHERE listID = ? AND position > ?",
+            arguments: [removed, task.listID, end]
+        )
+        try Self.updateParentCompletion(parentID, db: db)
     }
 
     public func clearCompleted(in listID: Int64) throws {
         try database.write { db in
-            let tasks = try Self.taskOrder(in: listID, db: db)
-            let draftedTasks = try Set(Int64.fetchAll(db, sql: """
-                SELECT targetID FROM drafts WHERE kind IN (?, ?)
-                """, arguments: [DraftKey.Kind.newSubtask.rawValue, DraftKey.Kind.taskEdit.rawValue]))
-            var removed: [Int64] = []
-            var remaining: [TaskOrderEntry] = []
-            var index = tasks.startIndex
-            while index < tasks.endIndex {
-                let group = Self.group(in: tasks, at: index)
-                let parent = tasks[index]
-                let children = tasks[(index + 1)..<group.upperBound]
-                if parent.isCompleted, children.allSatisfy(\.isCompleted) {
-                    if tasks[group].contains(where: { draftedTasks.contains($0.id) }) {
-                        remaining.append(contentsOf: tasks[group])
-                    } else {
-                        removed.append(contentsOf: tasks[group].map(\.id))
-                    }
-                } else {
-                    remaining.append(parent)
-                    for child in children {
-                        if child.isCompleted, !draftedTasks.contains(child.id) { removed.append(child.id) }
-                        else { remaining.append(child) }
-                    }
-                    if parent.isCompleted { try Self.setCompletion(false, of: parent.id, db: db) }
-                }
-                index = group.upperBound
-            }
-            guard !removed.isEmpty else { return }
-            try Self.delete(removed, db: db)
-            try Self.saveOrder(remaining, listID: listID, db: db)
+            try Self.clearCompleted(in: listID, db: db)
         }
+    }
+
+    private static func clearCompleted(in listID: Int64, db: Database) throws {
+        let tasks = try Self.taskOrder(in: listID, db: db)
+        let draftedTasks = try Set(Int64.fetchAll(db, sql: """
+            SELECT targetID FROM drafts WHERE kind IN (?, ?)
+            """, arguments: [DraftKey.Kind.newSubtask.rawValue, DraftKey.Kind.taskEdit.rawValue]))
+        var removed: [Int64] = []
+        var remaining: [TaskOrderEntry] = []
+        var index = tasks.startIndex
+        while index < tasks.endIndex {
+            let group = Self.group(in: tasks, at: index)
+            let parent = tasks[index]
+            let children = tasks[(index + 1)..<group.upperBound]
+            if parent.isCompleted, children.allSatisfy(\.isCompleted) {
+                if tasks[group].contains(where: { draftedTasks.contains($0.id) }) {
+                    remaining.append(contentsOf: tasks[group])
+                } else {
+                    removed.append(contentsOf: tasks[group].map(\.id))
+                }
+            } else {
+                remaining.append(parent)
+                for child in children {
+                    if child.isCompleted, !draftedTasks.contains(child.id) { removed.append(child.id) }
+                    else { remaining.append(child) }
+                }
+                if parent.isCompleted { try Self.setCompletion(false, of: parent.id, db: db) }
+            }
+            index = group.upperBound
+        }
+        guard !removed.isEmpty else { return }
+        try Self.delete(removed, db: db)
+        try Self.saveOrder(remaining, listID: listID, db: db)
     }
 
     /// A nil parent places the task at the top level. A nil anchor appends it among its siblings.
@@ -342,38 +435,42 @@ public final class TaskStore: Sendable {
         emptySourceParentCompletion: Bool? = nil
     ) throws {
         try database.write { db in
-            guard let task = try TaskOrderEntry.fetchOne(db, sql: """
-                SELECT id, listID, isCompleted, position, indentLevel FROM tasks WHERE id = ?
-                """, arguments: [id])
-            else { throw TaskStoreError.taskNotFound }
-            var source = try Self.taskOrder(in: task.listID, db: db)
-            let sourceParentID = task.indentLevel == 1
-                ? source[..<task.position].last { $0.indentLevel == 0 }?.id
-                : nil
-            let range = Self.group(in: source, at: task.position)
-            var moved = Array(source[range])
-            if parentID != nil {
-                guard moved.count == 1,
-                      try Bool.fetchOne(db, sql: "SELECT EXISTS (SELECT 1 FROM drafts WHERE kind = ? AND targetID = ?)",
-                                        arguments: [DraftKey.Kind.newSubtask.rawValue, id]) == false
-                else { throw TaskStoreError.invalidDestination }
-            }
-            source.removeSubrange(range)
+            try Self.moveTask(id, to: listID, parentID: parentID, beforeTaskID: beforeTaskID, emptySourceParentCompletion: emptySourceParentCompletion, db: db)
+        }
+    }
 
-            let sameList = task.listID == listID
-            var destination = sameList ? source : try Self.taskOrder(in: listID, db: db)
-            let index = try Self.insertionIndex(in: destination, parentID: parentID, beforeTaskID: beforeTaskID)
-            moved[0].indentLevel = parentID == nil ? 0 : 1
-            destination.insert(contentsOf: moved, at: index)
-            let changedIndent = task.indentLevel == moved[0].indentLevel ? nil : id
-            try Self.saveOrder(destination, listID: listID, changedIndent: changedIndent, db: db)
-            if !sameList {
-                try Self.saveOrder(source, listID: task.listID, db: db)
-            }
-            if sourceParentID != parentID {
-                try Self.updateParentCompletion(sourceParentID, whenEmpty: emptySourceParentCompletion, db: db)
-                try Self.updateParentCompletion(parentID, db: db)
-            }
+    private static func moveTask(_ id: Int64, to listID: Int64, parentID: Int64?, beforeTaskID: Int64?, emptySourceParentCompletion: Bool?, db: Database) throws {
+        guard let task = try TaskOrderEntry.fetchOne(db, sql: """
+            SELECT id, listID, isCompleted, position, indentLevel FROM tasks WHERE id = ?
+            """, arguments: [id])
+        else { throw TaskStoreError.taskNotFound }
+        var source = try Self.taskOrder(in: task.listID, db: db)
+        let sourceParentID = task.indentLevel == 1
+            ? source[..<task.position].last { $0.indentLevel == 0 }?.id
+            : nil
+        let range = Self.group(in: source, at: task.position)
+        var moved = Array(source[range])
+        if parentID != nil {
+            guard moved.count == 1,
+                  try Bool.fetchOne(db, sql: "SELECT EXISTS (SELECT 1 FROM drafts WHERE kind = ? AND targetID = ?)",
+                                    arguments: [DraftKey.Kind.newSubtask.rawValue, id]) == false
+            else { throw TaskStoreError.invalidDestination }
+        }
+        source.removeSubrange(range)
+
+        let sameList = task.listID == listID
+        var destination = sameList ? source : try Self.taskOrder(in: listID, db: db)
+        let index = try Self.insertionIndex(in: destination, parentID: parentID, beforeTaskID: beforeTaskID)
+        moved[0].indentLevel = parentID == nil ? 0 : 1
+        destination.insert(contentsOf: moved, at: index)
+        let changedIndent = task.indentLevel == moved[0].indentLevel ? nil : id
+        try Self.saveOrder(destination, listID: listID, changedIndent: changedIndent, db: db)
+        if !sameList {
+            try Self.saveOrder(source, listID: task.listID, db: db)
+        }
+        if sourceParentID != parentID {
+            try Self.updateParentCompletion(sourceParentID, whenEmpty: emptySourceParentCompletion, db: db)
+            try Self.updateParentCompletion(parentID, db: db)
         }
     }
 
