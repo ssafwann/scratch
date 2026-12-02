@@ -19,19 +19,17 @@ Scratch keeps your checklist on your desktop. Click the note to reveal its contr
 - **Organize and undo.** Drag tasks to reorder them, hide or clear completed items, and undo up to 50 content changes per list while Scratch is running.
 - **Light and dark.** Follow your Mac’s appearance or switch it from the toolbar. Collapse the window to a title and a count when you only need a quick glance.
 
-## Build from source
+## Install
 
-Scratch runs on **macOS 14 (Sonoma) or later** on **Apple silicon and Intel**. Build from source until a packaged release is available.
+Scratch runs on **macOS 14 (Sonoma) or later** on **Apple silicon and Intel**. The options below are available once the first release appears on [GitHub Releases](https://github.com/ssafwann/scratch/releases).
 
-1. Clone the repository and open the project in Xcode.
+```sh
+curl -fsSL https://raw.githubusercontent.com/ssafwann/scratch/main/scripts/install.sh | sh
+```
 
-   ```sh
-   git clone https://github.com/ssafwann/scratch.git
-   cd scratch
-   open Scratch.xcodeproj
-   ```
+The [installer](scripts/install.sh) downloads and verifies the release, puts Scratch in Applications, and opens it. To update, quit Scratch and run the same command again. Your lists stay where they are.
 
-2. Select the **Scratch** scheme and press **⌘R**. GitHub Actions uses Xcode 26.2 to build and test the project.
+For a manual install, download **Scratch.zip** from the [latest release](https://github.com/ssafwann/scratch/releases/latest), unzip it, and drag **Scratch.app** to Applications. Scratch is distributed without notarization. If macOS blocks the first launch, see [Apple’s instructions for opening a trusted app](https://support.apple.com/en-us/102445).
 
 To have Scratch open automatically, enable **Scratch → Launch at Login**. It restores your window without taking keyboard focus.
 
@@ -40,7 +38,7 @@ To have Scratch open automatically, enable **Scratch → Launch at Login**. It r
 - **Switch lists** by clicking a tab dot or pressing **⌘1–6**. Hover over a dot to preview its title. Click the current title to rename it.
 - **Edit a task** by clicking its text. Hover over the row to reveal the delete button. Drag the task text to reorder it. Dragging a parent moves its subtasks with it.
 - **Manage completed tasks** from the checklist menu. Hide completed items, move them to the bottom, or clear them with the wand button.
-- **Collapse or expand** with the toolbar chevron or by double-clicking an empty part of the header.
+- **Collapse** with the toolbar chevron. Double-click an empty part of the header to collapse or expand the note.
 
 ## Keyboard shortcuts
 
@@ -57,16 +55,19 @@ To have Scratch open automatically, enable **Scratch → Launch at Login**. It r
 | **⌘1–6** | Scratch | Switch lists |
 | **⌘W** | Scratch | Close Scratch |
 
-## Development
+## Contributing
 
-Scratch uses SwiftUI in an AppKit `NSPanel` and stores tasks in SQLite via GRDB. See the [product specification](SPEC.md) for the details.
+Scratch uses SwiftUI in an AppKit `NSPanel` and stores tasks in SQLite via GRDB. The [contributing guide](CONTRIBUTING.md) covers bug reports, the project layout, and local tests. See the [product specification](SPEC.md) for the scope of the app.
+
+### Build from source
 
 ```sh
-swift test --package-path ScratchData
-Tests/AppKitEdgeCases/run.zsh
+git clone https://github.com/ssafwann/scratch.git
+cd scratch
+open Scratch.xcodeproj
 ```
 
-The AppKit runner needs Xcode, Python 3, and a logged-in macOS desktop so it can test real focus changes. It uses a temporary database and isolated preferences. [GitHub Actions](https://github.com/ssafwann/scratch/actions/workflows/macos.yml) runs the storage tests, verifies the universal Release build, and builds the AppKit fixture.
+Select the **Scratch** scheme in Xcode and press **⌘R**. GitHub Actions uses Xcode 26.2 to build and test the project.
 
 ## License
 

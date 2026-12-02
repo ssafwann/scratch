@@ -1,6 +1,6 @@
 # Working on Scratch
 
-- Follow the product scope and milestone order in [SPEC.md](SPEC.md). Ask before changing the six default lists or the one-level subtask limit.
+- Follow the product scope in [SPEC.md](SPEC.md). Ask before changing the six default lists or the one-level subtask limit.
 - Work in small vertical slices and commit after each working slice with a clear message.
 - Never commit, push, pull, or perform similar operations on `main` unless the user explicitly authorizes it.
 - Keep views small and keep UI code out of the data layer.

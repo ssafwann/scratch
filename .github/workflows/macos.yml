@@ -29,3 +29,15 @@ jobs:
           xcodebuild -project Scratch.xcodeproj -scheme ScratchAppKitTests -configuration Release \
             -destination "platform=macOS,arch=$(uname -m)" -derivedDataPath DerivedData/CI \
             -onlyUsePackageVersionsFromResolvedFile -quiet build
+      - name: Package and verify the release archive
+        run: |
+          sh scripts/package.sh DerivedData/CI/Build/Products/Release/Scratch.app DerivedData/CI/distribution
+          sh Tests/Installer/run.sh DerivedData/CI/distribution
+      - name: Upload the release archive
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Scratch-macOS
+          path: |
+            DerivedData/CI/distribution/Scratch.zip
+            DerivedData/CI/distribution/Scratch.zip.sha256
+          if-no-files-found: error
