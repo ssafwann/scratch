@@ -61,7 +61,7 @@ def run_probe(name, launch_only):
 
 # Run startup checks in a fresh process, separate from the focus and drag probes.
 stdout = run_probe("window", False) + run_probe("launch", True)
-for prefix, expected in [("LAUNCH", 5), ("EDGE", 8), ("KEYBOARD", 29), ("WINDOW", 16)]:
+for prefix, expected in [("LAUNCH", 5), ("EDGE", 8), ("KEYBOARD", 35), ("HISTORY", 14), ("WINDOW", 16)]:
     lines = [line for line in stdout.splitlines() if line.startswith(prefix + " ")]
     passed = sum(line.startswith(prefix + " PASS ") for line in lines)
     if len(lines) != expected or passed != expected:

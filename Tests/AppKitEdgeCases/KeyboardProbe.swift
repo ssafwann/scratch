@@ -58,6 +58,10 @@ extension NoteWindowController {
         let titleKey = DraftKey(.listTitle, edgeNote.list.id)
         edgeNote.saveDraft("Keyboard list", for: titleKey)
         let reachedTitle = await until { (panel.firstResponder as? NSTextView)?.string == "Keyboard list" }
+        sendKey(6, "z", modifiers: .command)
+        result("A title editor with no text undo leaves note content and its draft intact",
+               reachedTitle && edgeNote.isRenaming && edgeNote.tasks.count == 1
+               && edgeNote.draft(for: titleKey) == "Keyboard list" && !panel.historyMenuTitle(redo: false).enabled)
         sendKey(48, "\t")
         let returnedToFooter = await until { panel.firstResponder === footer }
         result("Tab commits the title and focuses Add task",
@@ -113,6 +117,10 @@ extension NoteWindowController {
         let reachedSubtask = await until { editor(in: host, containing: "Unfinished subtask") != nil }
         guard reachedSubtask, let subtask = editor(in: host, containing: "Unfinished subtask") else { return }
         panel.makeFirstResponder(subtask)
+        sendKey(6, "z", modifiers: .command)
+        result("An inline composer with no text undo leaves note history idle",
+               panel.firstResponder === subtask && edgeNote.tasks.count == 1
+               && edgeNote.draft(for: subtaskKey) == "Unfinished subtask" && !panel.historyMenuTitle(redo: false).enabled)
         subtask.nextKeyView = next
         sendKey(48, "\t")
         result("Tab from Add subtask follows the key view loop without changing the draft",
@@ -150,10 +158,13 @@ extension NoteWindowController {
         sendKey(48, "\t")
         result("Tab on an existing subtask leaves it alone", edgeNote.tasks == nested && editorRetained())
         sendKey(6, "z", modifiers: .command)
+        result("An active task editor with no text undo does not undo indentation",
+               edgeNote.tasks == nested && editorRetained() && !panel.historyMenuTitle(redo: false).enabled)
+        edgeNote.applyHistory(redo: false)
         let undone = await until { edgeNote.tasks.last?.indentLevel == 0 && editorRetained() }
         result("Undo restores the original position and the childless parent's completion",
                undone && edgeNote.tasks.first?.isCompleted == false && edgeNote.tasks.last?.isCompleted == true)
-        sendKey(6, "Z", modifiers: [.command, .shift])
+        edgeNote.applyHistory(redo: true)
         let redone = await until { edgeNote.tasks == nested && editorRetained() }
         result("Redo restores indentation without replacing the draft or caret", redone)
 
@@ -164,7 +175,7 @@ extension NoteWindowController {
         result("Shift-Tab promotes after the parent group while keeping siblings in place",
                promoted && edgeNote.tasks.map(\.id) == [task.id, sibling.id, moved.id]
                && edgeNote.tasks.map(\.indentLevel) == [0, 1, 0] && edgeNote.tasks.last?.isCompleted == true)
-        sendKey(6, "z", modifiers: .command)
+        edgeNote.applyHistory(redo: false)
         let nestedAgain = await until { editorRetained() && edgeNote.tasks.map(\.id) == [task.id, moved.id, sibling.id] }
         result("Undo promotion restores the exact sibling slot",
                nestedAgain && edgeNote.tasks.map(\.indentLevel) == [0, 1, 1])
@@ -290,6 +301,40 @@ extension NoteWindowController {
         result("Switching notes resets footer mode and rejects a stale submission",
                edgeNote.footerParentID == nil && edgeNote.tasks == unaffected
                && edgeNote.draft(for: footerKey) == "Kept draft")
+
+        selectList(at: 4)
+        let undoListID = edgeNote.list.id
+        let undoKey = DraftKey(.newTask, undoListID)
+        edgeNote.saveDraft("Committed", for: undoKey)
+        guard await until({ footer.string == "Committed" }), panel.makeFirstResponder(footer) else { return }
+        sendKey(36, "\r")
+        let created = await until { footer.string.isEmpty && edgeNote.tasks.count == 1 }
+        sendKey(6, "z", modifiers: .command)
+        result("A focused footer with no typing to undo keeps its submitted task",
+               created && edgeNote.tasks.count == 1 && !panel.historyMenuTitle(redo: false).enabled)
+        sendKey(0, "a")
+        let hasTypingUndo = await until { footer.string == "a" && panel.historyMenuTitle(redo: false).enabled }
+        sendKey(6, "z", modifiers: .command)
+        let nativeUndid = await until { footer.string.isEmpty && panel.historyMenuTitle(redo: true).enabled }
+        sendKey(6, "Z", modifiers: [.command, .shift])
+        let nativeRedid = await until { footer.string == "a" && edgeNote.draft(for: undoKey) == "a" }
+        result("Native text undo and redo only affect the active footer draft",
+               hasTypingUndo && nativeUndid && nativeRedid && edgeNote.tasks.count == 1)
+        sendKey(53, "\u{1b}")
+        let menu = NSMenu(title: "Edit")
+        NotePanel.addHistoryItems(to: menu)
+        guard let undoItem = menu.item(at: 0), let redoItem = menu.item(at: 1), let action = undoItem.action else { return }
+        let undoEnabled = panel.validateMenuItem(undoItem)
+        let menuUndid = NSApp.sendAction(action, to: nil, from: undoItem)
+        let contentUndid = await until { edgeNote.tasks.isEmpty }
+        let redoEnabled = panel.validateMenuItem(redoItem)
+        sendKey(6, "Z", modifiers: [.command, .shift])
+        let contentRedid = await until { edgeNote.tasks.first?.text == "Committed" }
+        result("With the editor closed, menu state and shortcuts use note history",
+               undoEnabled && undoItem.title == "Undo Create Task" && menuUndid && contentUndid
+               && redoEnabled && redoItem.title == "Redo Create Task" && contentRedid
+               && edgeNote.draft(for: undoKey) == "a")
+        selectList(at: 1)
     }
 }
 

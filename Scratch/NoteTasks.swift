@@ -30,12 +30,32 @@ final class NoteTasks {
     private(set) var footerParentID: Int64?
     private(set) var errorMessage: String?
     @ObservationIgnored var editingSelection: NSRange?
-    @ObservationIgnored private var indentationHistories: [Int64: UndoManager] = [:]
+    private enum ContentChange {
+        case tasks(TaskChange)
+        case name(before: String, after: String)
+    }
+
+    private struct HistoryItem {
+        let name: String
+        let change: ContentChange
+
+        var changesTasks: Bool {
+            if case .tasks = change { return true }
+            return false
+        }
+    }
+
+    private struct History {
+        var undo: [HistoryItem] = []
+        var redo: [HistoryItem] = []
+    }
+
+    private static let historyLimit = 50
+    @ObservationIgnored private var histories: [Int64: History] = [:]
     private var completedOptions: [String: Int]
     private var checklist: Checklist
     private var drafts: [DraftKey: String]
     private var unpersistedDrafts: Set<DraftKey> = []
-    private var needsRefresh = false
 
     private let store: TaskStore
     private let defaults: UserDefaults
@@ -74,7 +94,7 @@ final class NoteTasks {
         drafts[key] = text
         do {
             try store.saveDraft(text, for: key)
-            if unpersistedDrafts.remove(key) != nil && unpersistedDrafts.isEmpty && !needsRefresh {
+            if unpersistedDrafts.remove(key) != nil && unpersistedDrafts.isEmpty {
                 errorMessage = nil
             }
         } catch {
@@ -89,7 +109,7 @@ final class NoteTasks {
         do {
             try store.saveDraft(nil, for: key)
             forgetDraft(key)
-            if unpersistedDrafts.isEmpty && !needsRefresh { errorMessage = nil }
+            if unpersistedDrafts.isEmpty { errorMessage = nil }
             return true
         } catch {
             errorMessage = error.localizedDescription
@@ -184,14 +204,25 @@ final class NoteTasks {
     }
 
     @discardableResult
-    func moveTask(
-        _ id: Int64, to destination: TaskDropPosition, emptySourceParentCompletion: Bool? = nil
-    ) -> Bool {
+    func moveTask(_ id: Int64, to destination: TaskDropPosition, actionName: String = "Move Task") -> Bool {
         guard flushPendingDrafts() else { return false }
-        return update {
-            try store.moveTask(id, to: destination.listID, parentID: destination.parentID,
-                               beforeTaskID: destination.beforeTaskID,
-                               emptySourceParentCompletion: emptySourceParentCompletion)
+        let sourceID = list.id
+        let mutation = TaskMutation.move(id: id, destination: destination.listID, parentID: destination.parentID,
+                                         beforeTaskID: destination.beforeTaskID)
+        if destination.listID == sourceID {
+            return update(mutation, name: actionName)
+        }
+
+        // A transfer changes two notes. Note-scoped history cannot reverse it without touching both.
+        do {
+            setTasks(try store.mutate(mutation, in: sourceID))
+            discardTaskHistory(in: sourceID)
+            discardTaskHistory(in: destination.listID)
+            if unpersistedDrafts.isEmpty { errorMessage = nil }
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
         }
     }
 
@@ -212,59 +243,12 @@ final class NoteTasks {
             // The promoted task follows the entire group. Later siblings keep their parent.
             destination.beforeTaskID = following.first(where: { $0.indentLevel == 0 })?.id
         }
-        moveIndentation(of: id, to: destination)
-    }
-
-    func undoIndentation(redo: Bool) -> Bool {
-        guard let history = indentationHistories[list.id] else { return false }
-        if redo, history.canRedo {
-            history.redo()
-        } else if !redo, history.canUndo {
-            history.undo()
-        } else {
-            return false
-        }
-        return true
-    }
-
-    private func moveIndentation(
-        of id: Int64, to destination: TaskDropPosition, emptySourceParentCompletion: Bool? = nil
-    ) {
-        guard destination.listID == list.id,
-              let index = tasks.firstIndex(where: { $0.id == id }) else { return }
-        let task = tasks[index]
-        let following = tasks.dropFirst(index + 1)
-        let parentID = task.indentLevel == 1 ? tasks.prefix(index).last(where: { $0.indentLevel == 0 })?.id : nil
-        let nextSiblingID = task.indentLevel == 0
-            ? following.first(where: { $0.indentLevel == 0 })?.id
-            : following.prefix { $0.indentLevel == 1 }.first?.id
-        let origin = TaskDropPosition(listID: list.id, parentID: parentID, beforeTaskID: nextSiblingID)
-        let previousCompletion: Bool? = destination.parentID.flatMap { parentID in
-            guard subtaskCount(for: parentID) == 0,
-                  let parent = tasks.first(where: { $0.id == parentID }),
-                  parent.isCompleted != task.isCompleted else { return nil }
-            return parent.isCompleted
-        }
-        guard moveTask(id, to: destination, emptySourceParentCompletion: emptySourceParentCompletion)
-        else { return }
-
-        let history = indentationHistories[destination.listID] ?? UndoManager()
-        history.groupsByEvent = false
-        indentationHistories[destination.listID] = history
-        let startsGroup = !history.isUndoing && !history.isRedoing
-        if startsGroup { history.beginUndoGrouping() }
-        history.registerUndo(withTarget: self) { note in
-            MainActor.assumeIsolated {
-                note.moveIndentation(of: id, to: origin, emptySourceParentCompletion: previousCompletion)
-            }
-        }
-        if startsGroup { history.endUndoGrouping() }
+        moveTask(id, to: destination, actionName: direction == .indent ? "Indent Task" : "Unindent Task")
     }
 
     func clearCompleted() {
         guard finishActiveEditor(), flushPendingDrafts() else { return }
-        let before = taskIDs
-        if update({ try store.clearCompleted(in: list.id) }) { forgetDeletedDrafts(from: before) }
+        update(.clearCompleted, name: "Clear Completed")
     }
 
     func selectList(at index: Int) {
@@ -277,7 +261,6 @@ final class NoteTasks {
             footerParentID = nil
             checklist = Checklist(selectedTasks, options: completedOptions[String(listID), default: 0])
             defaults.set(listID, forKey: Self.selectedListKey)
-            needsRefresh = false
             restoreEditor()
             if unpersistedDrafts.isEmpty { errorMessage = nil }
         } catch {
@@ -298,7 +281,9 @@ final class NoteTasks {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         if !name.isEmpty, name != list.name {
             do {
+                let previous = list.name
                 lists[activeIndex] = try store.renameList(list.id, to: name)
+                record("Rename Note", change: .name(before: previous, after: name))
                 forgetDraft(key)
                 if unpersistedDrafts.isEmpty { errorMessage = nil }
             } catch {
@@ -358,19 +343,19 @@ final class NoteTasks {
 
     private func submitCreationDraft(_ key: DraftKey, parentID: Int64?) -> Bool {
         guard let text = draft(for: key), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              update({ try store.addTask(text, to: list.id, parentID: parentID, consuming: key) })
+              update(.create(text: text, parentID: parentID, draft: key), name: parentID == nil ? "Create Task" : "Create Subtask")
         else { return false }
         forgetDraft(key)
         return true
     }
 
     func toggle(_ task: NoteTask) {
-        update { try store.toggleTask(task.id) }
+        let isCompleted = tasks.first(where: { $0.id == task.id })?.isCompleted ?? task.isCompleted
+        update(.toggle(id: task.id), name: isCompleted ? "Uncheck Task" : "Check Task")
     }
 
     func delete(_ task: NoteTask) {
-        let before = taskIDs
-        if update({ try store.deleteTask(task.id) }) { forgetDeletedDrafts(from: before) }
+        update(.delete(id: task.id), name: task.indentLevel == 0 ? "Delete Task" : "Delete Subtask")
     }
 
     func beginEditing(_ task: NoteTask) {
@@ -386,7 +371,8 @@ final class NoteTasks {
         let key = DraftKey(.taskEdit, id)
         if let text = draft(for: key)?.trimmingCharacters(in: .whitespacesAndNewlines),
            !text.isEmpty, text != tasks.first(where: { $0.id == id })?.text {
-            guard update({ try store.editTask(id, text: text) }) else { return false }
+            let name = tasks.first(where: { $0.id == id })?.indentLevel == 1 ? "Edit Subtask" : "Edit Task"
+            guard update(.edit(id: id, text: text), name: name) else { return false }
             forgetDraft(key)
         }
         cancelEditing()
@@ -399,39 +385,88 @@ final class NoteTasks {
         if discardDraft(key) { editingTaskID = nil }
     }
 
-    private func forgetDeletedDrafts(from previousIDs: [Int64]) {
-        guard !needsRefresh else { return }
-        for id in Set(previousIDs).subtracting(taskIDs) {
+    private func setTasks(_ tasks: [NoteTask]) {
+        checklist = Checklist(tasks, options: completedOptions[String(list.id), default: 0])
+    }
+
+    private func forgetDeletedDrafts(from before: [NoteTask], after: [NoteTask]) {
+        guard after.count < before.count else { return }
+        for id in Set(before.map(\.id)).subtracting(after.map(\.id)) {
             forgetDraft(DraftKey(.taskEdit, id))
             forgetDraft(DraftKey(.newSubtask, id))
-            if editingTaskID == id { editingTaskID = nil }
+            if editingTaskID == id { leaveEditMode() }
         }
     }
 
-    private func refreshChecklist() throws {
-        let listID = list.id
-        checklist = Checklist(try store.tasks(in: listID), options: completedOptions[String(listID), default: 0])
-        needsRefresh = false
-    }
-
     @discardableResult
-    private func update(_ change: () throws -> Void) -> Bool {
+    private func update(_ mutation: TaskMutation, name: String) -> Bool {
+        let before = tasks
         do {
-            if needsRefresh { try refreshChecklist() }
-            try change()
+            let after = try store.mutate(mutation, in: list.id)
+            let change = TaskChange(listID: list.id, before: before, after: after)
+            if !change.isEmpty {
+                setTasks(after)
+                forgetDeletedDrafts(from: before, after: after)
+                record(name, change: .tasks(change))
+            }
+            if unpersistedDrafts.isEmpty { errorMessage = nil }
+            return true
         } catch {
             errorMessage = error.localizedDescription
             return false
         }
+    }
 
-        // A failed refresh cannot turn a successful write into a retryable write.
+    private func record(_ name: String, change: ContentChange) {
+        var history = histories[list.id] ?? History()
+        history.redo.removeAll()
+        history.undo.append(HistoryItem(name: name, change: change))
+        if history.undo.count > Self.historyLimit { history.undo.removeFirst() }
+        histories[list.id] = history
+    }
+
+    private func discardTaskHistory(in listID: Int64) {
+        guard var history = histories[listID] else { return }
+        history.undo.removeAll { $0.changesTasks }
+        history.redo.removeAll { $0.changesTasks }
+        histories[listID] = history
+    }
+
+    func historyActionName(redo: Bool) -> String? {
+        guard let history = histories[list.id] else { return nil }
+        return (redo ? history.redo.last : history.undo.last)?.name
+    }
+
+    @discardableResult
+    func applyHistory(redo: Bool) -> Bool {
+        let listID = list.id
+        guard var history = histories[listID],
+              let item = redo ? history.redo.last : history.undo.last,
+              flushPendingDrafts() else { return false }
         do {
-            try refreshChecklist()
-            if unpersistedDrafts.isEmpty { errorMessage = nil }
+            switch item.change {
+            case .tasks(let change):
+                let before = tasks
+                let after = try store.apply(change, redo: redo)
+                setTasks(after)
+                forgetDeletedDrafts(from: before, after: after)
+            case .name(let before, let after):
+                lists[activeIndex] = try store.restoreListName(listID, from: redo ? before : after,
+                                                             to: redo ? after : before)
+            }
         } catch {
-            needsRefresh = true
-            errorMessage = "Saved, but couldn’t refresh this list. " + error.localizedDescription
+            errorMessage = error.localizedDescription
+            return false
         }
+        if redo {
+            history.redo.removeLast()
+            history.undo.append(item)
+        } else {
+            history.undo.removeLast()
+            history.redo.append(item)
+        }
+        histories[listID] = history
+        errorMessage = nil
         return true
     }
 }

@@ -350,7 +350,7 @@ private struct NoteTaskFooter: View {
                 TaskTextField(placeholder: label + "…", text: draft, palette: palette, isEnabled: isInteractive,
                               focusRequest: focusRequest, onEscape: { setSubtaskMode(false) },
                               onTab: { setSubtaskMode(true) }, onBacktab: { setSubtaskMode(false) },
-                              drawsPlaceholderInEditor: true, submit: submit)
+                              undoScope: key.targetID, drawsPlaceholderInEditor: true, submit: submit)
 #if SCRATCH_APPKIT_TESTS
                     .environment(\.edgeCapturesFooter, true)
 #endif

@@ -21,6 +21,7 @@ struct TaskTextField: View {
     var onTab: (() -> Void)?
     var onBacktab: (() -> Void)?
     var indentation: TaskEditorIndentation?
+    var undoScope: Int64?
     var drawsPlaceholderInEditor = false
     let submit: () -> Void
 
@@ -28,7 +29,7 @@ struct TaskTextField: View {
         Editor(text: $text, palette: palette, label: placeholder, autofocus: autofocus, singleLine: singleLine, fontSize: fontSize,
                isEnabled: isEnabled, focusRequest: focusRequest,
                onEscape: onEscape, onTab: onTab, onBacktab: onBacktab, indentation: indentation,
-               drawsPlaceholderInEditor: drawsPlaceholderInEditor, submit: submit)
+               undoScope: undoScope, drawsPlaceholderInEditor: drawsPlaceholderInEditor, submit: submit)
             // Give AppKit room to draw the caret at the edges without shifting the text.
             .padding(.horizontal, -Editor.caretInset)
             .overlay(alignment: .topLeading) {
@@ -59,6 +60,7 @@ private struct Editor: NSViewRepresentable {
     let onTab: (() -> Void)?
     let onBacktab: (() -> Void)?
     let indentation: TaskEditorIndentation?
+    let undoScope: Int64?
     let drawsPlaceholderInEditor: Bool
     let submit: () -> Void
 
@@ -70,6 +72,7 @@ private struct Editor: NSViewRepresentable {
         if context.environment.edgeCapturesFooter { EdgeEditorProbe.footer = editor }
 #endif
         editor.isRichText = false
+        editor.allowsUndo = true
         editor.importsGraphics = false
         editor.isAutomaticQuoteSubstitutionEnabled = false
         editor.isAutomaticDashSubstitutionEnabled = false
@@ -121,6 +124,11 @@ private struct Editor: NSViewRepresentable {
             editor.placeholder = NSAttributedString(string: label, attributes: [
                 .font: font, .foregroundColor: NSColor(palette.composerTint)
             ])
+        }
+        if editor.undoScope != undoScope || editor.string != text {
+            editor.undoScope = undoScope
+            editor.breakUndoCoalescing()
+            editor.undoManager?.removeAllActions()
         }
         if editor.string != text {
             editor.string = text
@@ -176,6 +184,9 @@ private struct Editor: NSViewRepresentable {
 }
 
 private final class TaskEditor: NSTextView {
+    private let textUndoManager = UndoManager()
+    override var undoManager: UndoManager? { textUndoManager }
+    var undoScope: Int64?
     var autofocus = false
     var singleLine = false
     var submit: (() -> Void)?

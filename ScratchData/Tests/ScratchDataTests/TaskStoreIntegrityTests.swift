@@ -5,6 +5,42 @@ import GRDB
 import Testing
 
 struct TaskStoreIntegrityTests {
+    @Test func historyReplayRollsBackPartialRestoreAndPartialDelete() throws {
+        try withDatabase { path in
+            let store = try TaskStore(path: path)
+            let parent = try store.addTask("**Parent**", to: 1)
+            let child = try store.addTask("Child", to: 1, parentID: parent.id)
+            try store.addTask("Tail", to: 1)
+            let before = try store.tasks(in: 1)
+            let after = try store.mutate(.delete(id: parent.id), in: 1)
+            let change = TaskChange(listID: 1, before: before, after: after)
+            let fixture = try DatabaseQueue(path: path)
+            try fixture.write { db in
+                try db.execute(sql: """
+                    CREATE TRIGGER rejectHistoryPosition BEFORE UPDATE OF position ON tasks
+                    BEGIN SELECT RAISE(ABORT, 'injected position failure'); END;
+                    """)
+            }
+            #expect(throws: DatabaseError.self) { try store.apply(change, redo: false) }
+            #expect(try store.tasks(in: 1) == after)
+            try fixture.write { try $0.execute(sql: "DROP TRIGGER rejectHistoryPosition") }
+            #expect(try store.apply(change, redo: false) == before)
+
+            let draft = DraftKey(.taskEdit, child.id)
+            try store.saveDraft("Unsubmitted", for: draft)
+            try fixture.write { db in
+                try db.execute(sql: """
+                    CREATE TRIGGER rejectHistoryPosition BEFORE UPDATE OF position ON tasks
+                    BEGIN SELECT RAISE(ABORT, 'injected position failure'); END;
+                    """)
+            }
+            #expect(throws: DatabaseError.self) { try store.apply(change, redo: true) }
+            let reopened = try TaskStore(path: path)
+            #expect(try reopened.tasks(in: 1) == before)
+            #expect(try reopened.drafts()[draft] == "Unsubmitted")
+        }
+    }
+
     @Test func restoresAllDraftKindsAndConsumesThemWithTheirWrites() throws {
         try withDatabase { path in
             let store = try TaskStore(path: path)
