@@ -9,9 +9,7 @@
 
 Scratch keeps your checklist on your desktop, pinned above other windows by default. Unfocused, it shows your list title, your tasks, and how many are left. Click it and the controls appear. Click away and they hide again. Your lists are stored locally on your Mac.
 
-| Focused | Unfocused |
-| :---: | :---: |
-| <img src="docs/images/scratch-focused.png" width="280" alt="Focused blue Scratch note showing six tab dots, a toolbar, a checklist with subtasks, and the Add task field"> | <img src="docs/images/scratch-unfocused.png" width="280" alt="The same Scratch note with the toolbar and Add task field hidden and a remaining count beside the title"> |
+![Scratch in dark mode. The focused note on the left shows the toolbar and Add task field. The unfocused note on the right shows the checklist and remaining task count.](docs/images/scratch-dark-states.png)
 
 ## What makes Scratch different
 
