@@ -40,7 +40,7 @@ To have Scratch open automatically, enable **Scratch → Launch at Login**. It r
 - **Switch lists** by clicking a tab dot or pressing **⌘1–6**. Hover over a dot to preview its title. Click the current title to rename it.
 - **Edit a task** by clicking its text. Hover over the row to reveal the delete button. Drag the task text to reorder it. Dragging a parent moves its subtasks with it.
 - **Manage completed tasks** from the checklist menu. Hide completed items, move them to the bottom, or clear them with the wand button.
-- **Collapse or expand** with the toolbar chevron or by double-clicking an empty part of the header.
+- **Collapse** with the toolbar chevron. Double-click an empty part of the header to collapse or expand the note.
 
 ## Keyboard shortcuts
 
@@ -57,16 +57,9 @@ To have Scratch open automatically, enable **Scratch → Launch at Login**. It r
 | **⌘1–6** | Scratch | Switch lists |
 | **⌘W** | Scratch | Close Scratch |
 
-## Development
+## Contributing
 
-Scratch uses SwiftUI in an AppKit `NSPanel` and stores tasks in SQLite via GRDB. See the [product specification](SPEC.md) for the details.
-
-```sh
-swift test --package-path ScratchData
-Tests/AppKitEdgeCases/run.zsh
-```
-
-The AppKit runner needs Xcode, Python 3, and a logged-in macOS desktop so it can test real focus changes. It uses a temporary database and isolated preferences. [GitHub Actions](https://github.com/ssafwann/scratch/actions/workflows/macos.yml) runs the storage tests, verifies the universal Release build, and builds the AppKit fixture.
+Scratch uses SwiftUI in an AppKit `NSPanel` and stores tasks in SQLite via GRDB. The [contributing guide](CONTRIBUTING.md) covers bug reports, the project layout, and local tests. See the [product specification](SPEC.md) for the scope of the app.
 
 ## License
 
