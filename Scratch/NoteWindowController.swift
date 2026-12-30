@@ -14,6 +14,8 @@ private final class NoteHostingView: NSHostingView<NoteView> {
 
 @MainActor
 final class NotePanel: NSPanel {
+    static let resizeBorderMargin: CGFloat = 6
+
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
 
@@ -34,6 +36,12 @@ final class NotePanel: NSPanel {
     private var pendingDragMove: DragMove?
     private var dismissAfterClick: (() -> Void)?
     private var shouldFocusOnMouseUp = false
+    private var isSwallowingMouseSequence = false
+    private var lastResizeBorderClickTime: TimeInterval = -.infinity
+    private var didResizeDuringLastBorderClick = false
+
+    override func performZoom(_ sender: Any?) {}
+    override func zoom(_ sender: Any?) {}
 
     override func keyDown(with event: NSEvent) {
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
@@ -106,6 +114,7 @@ final class NotePanel: NSPanel {
         case .keyDown where event.charactersIgnoringModifiers == "\u{1B}":
             if onEscape?() == true { return }
         case .leftMouseDown:
+            isSwallowingMouseSequence = false
             shouldFocusOnMouseUp = false
             if let previous = pointerDrag {
                 cancelPointerDrag()
@@ -116,6 +125,7 @@ final class NotePanel: NSPanel {
                 let dismiss = dismissAfterClick
                 dismissAfterClick = nil
                 if region == .header, event.clickCount == 2 {
+                    isSwallowingMouseSequence = true
                     focusFromClick()
                     onBackgroundDoubleClick?()
                 } else {
@@ -125,8 +135,30 @@ final class NotePanel: NSPanel {
                 }
                 return
             }
+            if isResizeBorderPoint(event.locationInWindow) {
+                let now = ProcessInfo.processInfo.systemUptime
+                let withinDoubleClick = !didResizeDuringLastBorderClick
+                    && (now - lastResizeBorderClickTime) <= NSEvent.doubleClickInterval
+                if event.clickCount >= 2 || withinDoubleClick {
+                    dismissAfterClick = nil
+                    isSwallowingMouseSequence = true
+                    lastResizeBorderClickTime = now
+                    return
+                }
+                let beforeSize = frame.size
+                lastResizeBorderClickTime = now
+                shouldFocusOnMouseUp = true
+                super.sendEvent(event)
+                didResizeDuringLastBorderClick = frame.size != beforeSize
+                if didResizeDuringLastBorderClick {
+                    shouldFocusOnMouseUp = false
+                    dismissAfterClick = nil
+                }
+                return
+            }
             shouldFocusOnMouseUp = true
         case .leftMouseDragged:
+            if isSwallowingMouseSequence { return }
             shouldFocusOnMouseUp = false
             dismissAfterClick = nil
             if pointerDrag != nil {
@@ -134,6 +166,10 @@ final class NotePanel: NSPanel {
                 return
             }
         case .leftMouseUp:
+            if isSwallowingMouseSequence {
+                isSwallowingMouseSequence = false
+                return
+            }
             if let drag = pointerDrag {
                 if drag.didMove { updateDragOrigin(with: event) }
                 placeDraggedWindow()
@@ -172,6 +208,7 @@ final class NotePanel: NSPanel {
     }
 
     func finishInterruptedPointerDrag() {
+        isSwallowingMouseSequence = false
         guard let drag = pointerDrag else { return }
         placeDraggedWindow()
         cancelPointerDrag()
@@ -242,6 +279,12 @@ final class NotePanel: NSPanel {
     private func desktopLocation(of event: NSEvent) -> CGPoint {
         // Both APIs use the AppKit desktop coordinate space, with y increasing upward.
         event.cgEvent?.unflippedLocation ?? NSEvent.mouseLocation
+    }
+
+    private func isResizeBorderPoint(_ point: NSPoint) -> Bool {
+        !NSRect(origin: .zero, size: frame.size)
+            .insetBy(dx: Self.resizeBorderMargin, dy: Self.resizeBorderMargin)
+            .contains(point)
     }
 
     func windowDragRegion(at point: NSPoint) -> WindowDragRegion? {
@@ -477,6 +520,10 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         clampedWindowSize(frameSize)
     }
 
+    func windowShouldZoom(_ window: NSWindow, toFrame newFrame: NSRect) -> Bool {
+        false
+    }
+
     func windowDidResize(_ notification: Notification) {
         guard !isUpdatingFrame, !isMovingWindow, let window = window as? NotePanel else { return }
         let frame = window.frame
@@ -555,7 +602,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         guard !presentation.showsChecklistOptions, let view = window?.contentView else { return nil }
         let converted = view.convert(windowPoint, from: nil)
         let point = CGPoint(x: converted.x, y: view.isFlipped ? converted.y : view.bounds.height - converted.y)
-        let margin: CGFloat = 6
+        let margin = NotePanel.resizeBorderMargin
         guard view.bounds.insetBy(dx: margin, dy: margin).contains(point) else { return nil }
         if presentation.showsEdges, presentation.toolbarDragFrame.contains(point) { return .header }
 

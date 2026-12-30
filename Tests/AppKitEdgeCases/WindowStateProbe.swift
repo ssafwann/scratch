@@ -241,6 +241,29 @@ extension NoteWindowController {
         result("Reduce Motion settles focus, collapse and expansion synchronously",
                immediateFocus && immediateCollapse && immediateExpand && sameFrame(panel.frame, revealed))
 
+        let beforeBorderDoubleClick = panel.frame
+        for pt in [CGPoint(x: panel.frame.width / 2, y: panel.frame.height - 1),
+                   CGPoint(x: panel.frame.width / 2, y: panel.frame.height - 2),
+                   CGPoint(x: panel.frame.width - 1, y: panel.frame.height / 2)] {
+            for count in [1, 2] {
+                if let down = NSEvent.mouseEvent(with: .leftMouseDown, location: pt, modifierFlags: [],
+                                                 timestamp: ProcessInfo.processInfo.systemUptime,
+                                                 windowNumber: panel.windowNumber, context: nil,
+                                                 eventNumber: count * 2 - 1, clickCount: count, pressure: 1),
+                   let up = NSEvent.mouseEvent(with: .leftMouseUp, location: pt, modifierFlags: [],
+                                               timestamp: ProcessInfo.processInfo.systemUptime + 0.01,
+                                               windowNumber: panel.windowNumber, context: nil,
+                                               eventNumber: count * 2, clickCount: count, pressure: 0) {
+                    panel.sendEvent(down)
+                    panel.sendEvent(up)
+                }
+            }
+        }
+        panel.performZoom(nil)
+        panel.zoom(nil)
+        result("double-clicking resize borders or invoking zoom does not expand the note",
+               sameFrame(panel.frame, beforeBorderDoubleClick))
+
         let suite = "ScratchEdgeTests.DisplayRestore.\(UUID().uuidString)"
         if let defaults = UserDefaults(suiteName: suite) {
             defer { defaults.removePersistentDomain(forName: suite) }
